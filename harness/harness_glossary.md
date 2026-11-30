@@ -18,7 +18,7 @@ words gets no entry.
   inlining the procedure body.
 - **procedure file** -- A portable law file under `.claude/harness/procedures/`
   (git_strategy, closing_sequence, monitoring, verification_cases,
-  self_improvement, precedence, comms). Commands @-reference these rather than
+  self_improvement, precedence, comms, sim_loop). Commands @-reference these rather than
   restate them, so a
   fix lands once and every consumer executes current law.
 - **preferences file** -- The single project-specific opinion surface at
@@ -59,6 +59,26 @@ words gets no entry.
   detected deterministically by `.claude/.git`: clone (the clone IS the versioning;
   `git pull` upgrades) vs zip (no git; re-extract upgrades). The method IS the
   version-control choice -- there is no separate posture question.
+
+- **SIM notebook** -- The optional memory of the self-improvement loop: a private
+  data-only repo of append-only problem, attempt, link and session records, plus a
+  rendered `NOTEBOOK.md`. Found through the `sim_notebook` preferences key (absent =
+  off). Shape: `harness/procedures/sim_loop.md`; records:
+  `harness/templates/sim_record_schema.md`.
+- **problem (P-ID)** -- One root-cause hypothesis with a stable `P-NNNN`, a layer
+  above the observation tags: tags name the kind of failure, a problem names its
+  cause. `P-0000` is the unattributed bucket.
+- **under observation / held / recurred** -- An attempt's verdict states, replacing
+  "fixed at commit". Once landed it is under observation. It recurred when a
+  confirmed link names a later observation of its problem, and it held after the
+  notebook's `hold_after` counted sessions without one.
+- **land record** -- The append-only record that dates an attempt's landing on the
+  merge to `main`, written by `sim.py land` after the user's merge.
+- **live link** -- A link the orchestrator proposed at a real ingest and the user
+  confirmed or changed. Only live links count toward the agreement bar for automatic
+  linking; backfill and automatic links do not.
+- **unlink record** -- The append-only undo of one automatic link the user says is
+  wrong. Verdicts are replayed without that link.
 
 ## Pre-existing vocabulary
 

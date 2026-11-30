@@ -14,10 +14,10 @@ once by `sim.py init`.
 
 | File | Holds |
 |---|---|
-| `notebook.json` | `domain`, `schema` (1) and the `thresholds` below |
+| `notebook.json` | `domain`, `schema` (1), the `thresholds` below and the `auto_link` flag |
 | `problems.jsonl` | problem records |
 | `attempts.jsonl` | attempt records and verdict records |
-| `links.jsonl` | link records (observation -> problem) |
+| `links.jsonl` | link records (observation -> problem) and unlink records |
 | `aliases.jsonl` | alias (merge) records |
 | `sessions.jsonl` | counted-session records |
 | `NOTEBOOK.md` | the rendered view; never edited by hand |
@@ -135,7 +135,7 @@ An observation confirmed as belonging to a problem.
 | `problem` | the problem the user confirmed |
 | `proposed` | what was proposed: a problem ID, or `new` |
 | `proposed_by` | who proposed it (a session may only suggest) |
-| `verdict` | `accepted` (proposed = problem) or `changed` (they differ) |
+| `verdict` | `accepted` (proposed = problem), `changed` (they differ) or `auto` (written without asking; see automatic linking) |
 | `date` | date of the user's verdict |
 | `opened_problem` | set by sim.py only: true when the problem was opened with this link |
 
@@ -144,6 +144,15 @@ An observation confirmed as belonging to a problem.
 one write opens the next `P-NNNN` and the link. A `new` proposal the user
 accepted is then `verdict: accepted` (sim.py sets `opened_problem`); a user
 who picked a different problem than the one proposed is `changed`.
+
+### unlink (in links.jsonl)
+
+Undoes one automatic link the user says is wrong: `observation` (`project`,
+`ref`), `reason`, `date`, `by`. It cancels the latest not-yet-cancelled
+`auto` link on that observation; verdicts are replayed as if that link never
+existed, so a `recurred` it caused is withdrawn (its verdict record stays as
+history and sim.py prints `recurred withdrawn`). Refused when it names no
+such link: a confirmed (`accepted` / `changed`) link is never unlinked.
 
 ### alias
 
@@ -194,6 +203,15 @@ expected), `held`, `reopened` (a link confirmed after held), `held (folded)`
 
 Set at `init`; a notebook keeps its own rule.
 
+## Automatic linking (`auto_link` in `notebook.json`)
+
+`auto_link` is false at `init` (absent reads as false) and changes only
+through `sim.py set auto_link on|off`, on the user's word. While it is on, a
+link to an EXISTING problem may be written with `verdict: auto` and
+`proposed_by: orchestrator` (proposed = problem, never `new`); sim.py refuses
+`auto` while the flag is off. New problems, merges and "leave unlinked" keep
+the user's yes. A wrong auto link is undone with an unlink record.
+
 ## Reading and locating
 
 - `sim.py history --problem P-NNNN` prints one problem's whole entry
@@ -206,7 +224,11 @@ Set at `init`; a notebook keeps its own rule.
 
 ## The link-agreement metric
 
-`sim.py agreement`: the share of the last `agreement_last` links whose
-verdict is `accepted`. It is met only when the window is full and the share
-reaches `agreement_threshold`. It is evidence for the user's decision to let
-linking go automatic, never a switch by itself.
+`sim.py agreement`: the share of the last `agreement_last` LIVE links whose
+verdict is `accepted`. A live link is one `proposed_by: orchestrator` with
+verdict `accepted` or `changed`; backfill and `auto` links carry no user
+verdict on a live proposal and are left out. It is met only when the window
+is full and the share reaches `agreement_threshold`. It is evidence for the
+user's decision to let linking go automatic, never a switch by itself.
+`agreement --notice` prints only the notice line: the bar met with the flag
+off, or "linking is automatic" with it on; nothing otherwise.

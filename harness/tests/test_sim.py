@@ -776,3 +776,168 @@ class TestNewProblemWithLink(SimEnv):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestAutoLinking(SimEnv):
+    """Automatic linking (E049): the notebook.json flag, auto links to an
+    existing problem, the unlink undo record, the live-link agreement metric
+    and the Step 9 notice."""
+
+    def meta(self):
+        return json.loads((self.nb / "notebook.json").read_text(encoding="utf-8"))
+
+    def auto(self, pid="P-0001", ref="docs/observations.md:L90", **kw):
+        rec = link(pid, verdict="auto", **kw)
+        rec["observation"]["ref"] = ref
+        return rec
+
+    def unlink(self, ref="docs/observations.md:L90", **kw):
+        rec = {"observation": {"project": "proj-a", "ref": ref},
+               "reason": "wrong problem", "date": "2026-11-12", "by": "user"}
+        rec.update(kw)
+        return rec
+
+    def test_init_writes_auto_link_off(self):
+        # Prevents: automatic linking switched on by default.
+        self.init()
+        self.assertIs(self.meta()["auto_link"], False)
+        # A notebook.json written before the key existed reads as off.
+        m = self.meta()
+        del m["auto_link"]
+        (self.nb / "notebook.json").write_text(json.dumps(m), encoding="utf-8")
+        r = self.sim("agreement", "--notice")
+        self.assertNotIn("automatic", r.stdout)
+
+    def test_set_auto_link(self):
+        # Prevents: a typo or unknown key silently changing the config.
+        self.init()
+        before = self.commits()
+        self.sim("set", "auto_link", "on")
+        self.assertIs(self.meta()["auto_link"], True)
+        self.assertEqual(self.commits(), before + 1)
+        self.sim("set", "auto_link", "on")  # already on: no commit
+        self.assertEqual(self.commits(), before + 1)
+        self.sim("set", "auto_link", "off")
+        self.assertIs(self.meta()["auto_link"], False)
+        snap = self.snapshot()
+        self.sim("set", "auto_lnk", "on", ok=False)
+        self.sim("set", "auto_link", "yes", ok=False)
+        self.assertEqual(self.snapshot(), snap)
+
+    def test_auto_link_refused_when_off(self):
+        # Prevents: an automatic link written without the user's flip.
+        self.landed_problem()
+        snap = self.snapshot()
+        r = self.sim("append", "link", record=self.auto(), ok=False)
+        self.assertIn("auto_link", r.stderr)
+        self.assertEqual(self.snapshot(), snap)
+
+    def test_auto_link_shape(self):
+        # Prevents: problems opened automatically, or an auto link naming a
+        # problem other than the proposed one.
+        self.landed_problem()
+        self.sim("append", "problem", record=problem(hypothesis="other"))
+        self.sim("set", "auto_link", "on")
+        snap = self.snapshot()
+        self.sim("append", "link", record=self.auto(proposed="P-0002"), ok=False)
+        self.sim("append", "link", record=self.auto(proposed_by="session"),
+                 ok=False)
+        bad = self.auto()
+        bad.update(problem="new", proposed="new",
+                   new_problem=problem(hypothesis="fresh"))
+        self.sim("append", "link", record=bad, ok=False)
+        self.assertEqual(self.snapshot(), snap)
+
+    def test_auto_link_recurs_and_renders(self):
+        # Prevents: auto links being ignored by the verdict rule.
+        self.landed_problem()
+        self.sim("set", "auto_link", "on")
+        r = self.sim("append", "link", record=self.auto())
+        self.assertIn("P-0001 attempt 1: recurred", r.stdout)
+        self.assertIn("by orchestrator, auto", self.notebook_md())
+
+    def test_unlink_replays_away(self):
+        # Prevents: a wrong auto link leaving a final "recurred" in place.
+        self.landed_problem(init_args=("--hold-after", "3"))
+        self.sim("set", "auto_link", "on")
+        self.sim("append", "link", record=self.auto())
+        self.session(1, started="2026-11-11")
+        self.session(2, started="2026-11-11")
+        r = self.sim("append", "unlink", record=self.unlink())
+        self.assertIn("P-0001 attempt 1: recurred withdrawn", r.stdout)
+        md = self.notebook_md()
+        self.assertIn("under observation", md)
+        self.assertIn("unlinked 2026-11-12", md)
+        self.sim("validate")
+        # The two sessions counted while it was "recurred" now count.
+        r = self.session(3, started="2026-11-13")
+        self.assertIn("P-0001 attempt 1: held", r.stdout)
+        self.sim("validate")
+
+    def test_confirmed_link_after_unlink_recurs_again(self):
+        self.landed_problem()
+        self.sim("set", "auto_link", "on")
+        self.sim("append", "link", record=self.auto())
+        self.sim("append", "unlink", record=self.unlink())
+        r = self.sim("append", "link",
+                     record=link("P-0001", obs_date="2026-11-14"))
+        self.assertIn("P-0001 attempt 1: recurred", r.stdout)
+        self.sim("validate")
+        states = [a["state"] for a in self.lines("attempts.jsonl")
+                  if a["type"] == "verdict"]
+        self.assertEqual(states, ["recurred", "recurred"])
+
+    def test_unlink_refusals(self):
+        # Prevents: unlink being used to erase the user's own decisions.
+        self.landed_problem()
+        self.sim("append", "link", record=link("P-0001"))  # confirmed
+        self.sim("set", "auto_link", "on")
+        snap = self.snapshot()
+        self.sim("append", "unlink", record=self.unlink(), ok=False)
+        self.sim("append", "unlink",
+                 record=self.unlink(ref="docs/observations.md:L999"), ok=False)
+        self.assertEqual(self.snapshot(), snap)
+        self.sim("append", "link", record=self.auto(ref="docs/observations.md:L91"))
+        self.sim("append", "unlink",
+                 record=self.unlink(ref="docs/observations.md:L91"))
+        snap = self.snapshot()
+        self.sim("append", "unlink",
+                 record=self.unlink(ref="docs/observations.md:L91"), ok=False)
+        self.assertEqual(self.snapshot(), snap)
+
+    def test_agreement_counts_live_only(self):
+        # Prevents: backfill links tripping the bar before any live evidence.
+        self.init("--agreement-last", "3")
+        self.sim("append", "problem", record=problem())
+        for _ in range(5):
+            self.sim("append", "link",
+                     record=link("P-0001", proposed_by="backfill"))
+        r = self.sim("agreement")
+        self.assertIn("no live links yet", r.stdout)
+        self.assertIn("not met", r.stdout)
+        self.sim("set", "auto_link", "on")
+        for _ in range(3):
+            self.sim("append", "link", record=self.auto())
+        self.assertIn("no live links yet", self.sim("agreement").stdout)
+        for _ in range(3):
+            self.sim("append", "link", record=link("P-0001"))
+        r = self.sim("agreement")
+        self.assertIn("3/3", r.stdout)
+        self.assertIn("live links", r.stdout)
+
+    def test_agreement_notice(self):
+        # Prevents: the user never learning the bar is met, or being nagged
+        # when it is not.
+        self.init("--agreement-last", "2")
+        self.sim("append", "problem", record=problem())
+        self.sim("append", "link", record=link("P-0001"))
+        self.assertEqual(self.sim("agreement", "--notice").stdout, "")
+        self.sim("append", "link", record=link("P-0001"))
+        r = self.sim("agreement", "--notice")
+        self.assertIn("meets the 0.9 bar", r.stdout)
+        self.assertIn("sim.py set auto_link on", r.stdout)
+        self.assertEqual(len(r.stdout.strip().splitlines()), 1)
+        self.sim("set", "auto_link", "on")
+        r = self.sim("agreement", "--notice")
+        self.assertIn("linking is automatic", r.stdout)
+        self.assertNotIn("meets", r.stdout)
