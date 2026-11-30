@@ -22,7 +22,11 @@ Commands:
   render    re-render NOTEBOOK.md and commit if it changed
   validate  record shapes, references, verdict log, stale view
   count     counts by status
-  agreement link-agreement metric over the last N confirmed links
+  agreement [--notice] link-agreement metric over the last N live links
+            (proposed by the orchestrator and confirmed by the user);
+            --notice prints only the Step 9 notice line, or nothing
+  set       auto_link on|off   the automatic-linking flag in notebook.json
+            (run on the user's word only)
   history   --problem P-NNNN   (one problem's whole history, aliases merged)
   land      --repo R --ref REF [--date D]   (land every accepted attempt with
             landed null whose commits are all ancestors of REF in R)
@@ -57,6 +61,7 @@ FILES = {
     "verdict": "attempts.jsonl",
     "land": "attempts.jsonl",
     "link": "links.jsonl",
+    "unlink": "links.jsonl",
     "alias": "aliases.jsonl",
     "session": "sessions.jsonl",
 }
@@ -66,7 +71,8 @@ DATE_RE = re.compile(
     r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2})?(Z|[+-]\d{2}:\d{2})?)?$")
 PID_RE = re.compile(r"^P-\d{4}$")
 REVIEW_VERDICTS = ("accept", "revise", "reject")
-LINK_VERDICTS = ("accepted", "changed")
+LINK_VERDICTS = ("accepted", "changed", "auto")
+LIVE_PROPOSER = "orchestrator"  # live links: proposed at a real ingest
 SESSION_KINDS = ("implement", "grill")
 
 
@@ -185,6 +191,30 @@ def _req(rec, field, kind, errors, where, allow_empty=False):
         if not isinstance(v, bool):
             errors.append("{0}: {1} must be true or false".format(where, field))
     return v
+
+
+def cancelled_links(records):
+    """{link seq: unlink record} for every automatic link an unlink record
+    cancels, plus the errors of unlinks that name no live automatic link.
+    An unlink cancels the latest not-yet-cancelled auto link on the same
+    observation (project and ref); confirmed links are never unlinked."""
+    live, cancelled, errors = {}, {}, []
+    for rec in records:
+        if rec.get("type") == "link" and rec.get("verdict") == "auto":
+            obs = rec.get("observation") or {}
+            live.setdefault((obs.get("project"), obs.get("ref")), []).append(
+                rec.get("seq"))
+        elif rec.get("type") == "unlink":
+            obs = rec.get("observation")
+            key = (obs.get("project"), obs.get("ref")) \
+                if isinstance(obs, dict) else None
+            if key is None or not live.get(key):
+                errors.append("seq {0} (unlink): names no automatic link that "
+                              "is still linked (a confirmed link is never "
+                              "unlinked)".format(rec.get("seq")))
+            else:
+                cancelled[live[key].pop()] = rec
+    return cancelled, errors
 
 
 def validate_records(records, domain):
@@ -316,13 +346,33 @@ def validate_records(records, domain):
                 errors.append(where + ": opened_problem names no problem opened "
                               "with this link")
             if verdict not in LINK_VERDICTS:
-                errors.append(where + ": verdict must be accepted or changed")
+                errors.append(where + ": verdict must be accepted, changed or "
+                              "auto")
+            elif verdict == "auto":
+                # Automatic links go to an EXISTING problem only; new problems
+                # and merges keep the user's yes.
+                if proposed != pid or proposed == "new" or opened is not None:
+                    errors.append(where + ": an auto link names an existing "
+                                  "problem as both proposed and problem")
+                if rec.get("proposed_by") != LIVE_PROPOSER:
+                    errors.append("{0}: an auto link is proposed_by "
+                                  "{1!r}".format(where, LIVE_PROPOSER))
             elif (verdict == "accepted") != (proposed == pid or opened_with):
                 errors.append(where + ": verdict 'accepted' means proposed equals "
                               "problem (or proposed 'new' and the problem was "
                               "opened with this link); 'changed' means they "
                               "differ")
             _req(rec, "proposed_by", "str", errors, where)
+            _req(rec, "date", "date", errors, where)
+        elif t == "unlink":
+            obs = rec.get("observation")
+            if not isinstance(obs, dict):
+                errors.append(where + ": observation must be an object")
+            else:
+                _req(obs, "project", "str", errors, where + " observation")
+                _req(obs, "ref", "str", errors, where + " observation")
+            for f in ("reason", "by"):
+                _req(rec, f, "str", errors, where)
             _req(rec, "date", "date", errors, where)
         elif t == "alias":
             a, of = rec.get("alias"), rec.get("of")
@@ -358,6 +408,7 @@ def validate_records(records, domain):
                     records[0].get("id") != UNATTRIBUTED):
         errors.append("the first record must be the {0} unattributed "
                       "problem".format(UNATTRIBUTED))
+    errors.extend(cancelled_links(records)[1])
     return errors
 
 
@@ -402,6 +453,7 @@ def derive(records, thresholds):
     links_by_problem = {}
     changes = []
     reopened = {}
+    cancelled = cancelled_links(records)[0]
     for rec in records:
         t = rec["type"]
         if t == "alias":
@@ -442,6 +494,8 @@ def derive(records, thresholds):
         elif t == "link":
             canon = resolve(rec["problem"], alias_of)
             links_by_problem.setdefault(canon, []).append(rec)
+            if rec["seq"] in cancelled:
+                continue  # unlinked: replayed as if it never existed
             obs_date = rec["observation"]["date"]
             hit = False
             for aid in order:
@@ -490,8 +544,16 @@ def derive(records, thresholds):
     return att, status, changes, alias_of, links_by_problem, reopened
 
 
+def _live_verdicts(records):
+    """Verdict records still in force: one caused by a link an unlink later
+    cancelled is withdrawn, and stays in the file as history."""
+    cancelled = cancelled_links(records)[0]
+    return [r for r in records if r["type"] == "verdict" and
+            r.get("cause_seq") not in cancelled]
+
+
 def pending_verdicts(records, changes, domain):
-    recorded = {(r["attempt"], r["state"]) for r in records if r["type"] == "verdict"}
+    recorded = {(r["attempt"], r["state"]) for r in _live_verdicts(records)}
     out = []
     for aid, state, date, cause in changes:
         if (aid, state) not in recorded:
@@ -502,7 +564,7 @@ def pending_verdicts(records, changes, domain):
 
 def verdict_log_errors(records, changes):
     derived = {(aid, state) for aid, state, _, _ in changes}
-    recorded = [(r["attempt"], r["state"]) for r in records if r["type"] == "verdict"]
+    recorded = [(r["attempt"], r["state"]) for r in _live_verdicts(records)]
     errors = []
     for v in recorded:
         if v not in derived:
@@ -566,7 +628,7 @@ def _view(records, meta):
     for aid, a in att.items():
         by_problem.setdefault(resolve(a["rec"]["problem"], alias_of), []).append(a)
     return {"th": th, "att": att, "status": status, "alias_of": alias_of,
-            "links": links_by_problem, "problems": problems,
+            "links": links_by_problem, "cancelled": cancelled_links(records)[0], "problems": problems,
             "aliases_for": aliases_for, "by_problem": by_problem}
 
 
@@ -590,9 +652,14 @@ def problem_block(v, pid):
         out.extend(_attempt_line(a))
     for lk in v["links"].get(pid, []):
         o = lk["observation"]
-        out.append("- Link: {0} ({1}, {2}) proposed {3} by {4}, {5}".format(
+        line = "- Link: {0} ({1}, {2}) proposed {3} by {4}, {5}".format(
             o["ref"], o["project"], o["date"], lk["proposed"],
-            lk["proposed_by"], lk["verdict"]))
+            lk["proposed_by"], lk["verdict"])
+        un = v["cancelled"].get(lk["seq"])
+        if un is not None:
+            line += "; unlinked {0} by {1}: {2}".format(
+                un["date"], un["by"], un["reason"])
+        out.append(line)
     return out
 
 
@@ -671,8 +738,9 @@ def _write(nb, meta, records, new, message):
     errors = validate_records(combined, meta["domain"])
     if errors:
         raise SimError("refused:\n  " + "\n  ".join(errors))
-    reopened_before = derive(records, meta["thresholds"])[5]
-    _, status, changes, _, _, reopened = derive(combined, meta["thresholds"])
+    before = derive(records, meta["thresholds"])
+    att_before, reopened_before = before[0], before[5]
+    att_after, status, changes, _, _, reopened = derive(combined, meta["thresholds"])
     verdicts = pending_verdicts(combined, changes, meta["domain"])
     for v in verdicts:
         v["seq"] = seq
@@ -681,6 +749,10 @@ def _write(nb, meta, records, new, message):
     append_lines(nb, new + verdicts)
     (nb / VIEW).write_text(render(combined, meta), encoding="utf-8")
     commit(nb, message)
+    for aid, a in att_before.items():
+        if a["state"] == "recurred" and att_after[aid]["state"] != "recurred":
+            pid, n = aid.split("/A")
+            print("{0} attempt {1}: recurred withdrawn (unlinked)".format(pid, n))
     for v in verdicts:
         pid, n = v["attempt"].split("/A")
         print("{0} attempt {1}: {2}".format(pid, n, v["state"]))
@@ -701,7 +773,8 @@ def cmd_init(nb, domain, args):
         v = getattr(args, key)
         if v is not None:
             thresholds[key] = v
-    meta = {"domain": domain, "schema": 1, "thresholds": thresholds}
+    meta = {"auto_link": False, "domain": domain, "schema": 1,
+            "thresholds": thresholds}
     (nb / META).write_text(json.dumps(meta, indent=2, sort_keys=True) + "\n",
                            encoding="utf-8")
     first = {"type": "problem", "domain": domain, "id": UNATTRIBUTED,
@@ -725,6 +798,10 @@ def cmd_append(nb, domain, args):
     for k in ("seq", "type", "domain"):
         rec.pop(k, None)
     rec = dict(type=args.type, domain=domain, **rec)
+    if args.type == "link" and rec.get("verdict") == "auto" and \
+            meta.get("auto_link") is not True:
+        raise SimError("verdict 'auto' needs auto_link on in {0} (the user "
+                       "flips it with `sim.py set auto_link on`)".format(META))
     new = []
     if args.type == "problem":
         rec["id"] = "P-{0:04d}".format(sum(1 for r in records if r["type"] == "problem"))
@@ -781,6 +858,9 @@ def cmd_append(nb, domain, args):
             label += " (new problem)"
     elif args.type == "land":
         label = "of {0}".format(rec.get("attempt"))
+    elif args.type == "unlink":
+        obs = rec.get("observation")
+        label = "of {0}".format(obs.get("ref") if isinstance(obs, dict) else "?")
     else:
         label = "{0} of {1}".format(rec.get("alias"), rec.get("of"))
     new.append(rec)
@@ -871,14 +951,32 @@ def cmd_agreement(nb, domain, args):
     last = args.last or th["agreement_last"]
     threshold = args.threshold if args.threshold is not None \
         else th["agreement_threshold"]
-    links = [r for r in records if r["type"] == "link"][-last:]
+    # Live links only: proposed by the orchestrator at a real ingest and
+    # decided by the user. Backfill links and automatic links carry no user
+    # verdict on a live proposal, so they are not evidence.
+    links = [r for r in records if r["type"] == "link" and
+             r.get("proposed_by") == LIVE_PROPOSER and
+             r.get("verdict") in ("accepted", "changed")][-last:]
     accepted = sum(1 for r in links if r["verdict"] == "accepted")
-    if not links:
-        print("agreement: no links yet; threshold {0}: not met".format(threshold))
+    share = accepted / len(links) if links else 0.0
+    met = bool(links) and len(links) >= last and share >= threshold
+    if args.notice:
+        if meta.get("auto_link") is True:
+            print("SIM: linking is automatic (auto_link on in {0}); each "
+                  "automatic link is listed, and a wrong one is undone with "
+                  "`sim.py append unlink`.".format(META))
+        elif met:
+            print("SIM: link agreement {0}/{1} ({2:.1f}%) over the last {3} "
+                  "live links meets the {4} bar; linking can go automatic "
+                  "with `sim.py set auto_link on` (off until you flip "
+                  "it).".format(accepted, len(links), share * 100, last,
+                                threshold))
         return
-    share = accepted / len(links)
-    met = len(links) >= last and share >= threshold
-    print("agreement: {0}/{1} accepted ({2:.1f}%) over the last {3} links; "
+    if not links:
+        print("agreement: no live links yet; threshold {0}: not met".format(
+            threshold))
+        return
+    print("agreement: {0}/{1} accepted ({2:.1f}%) over the last {3} live links; "
           "threshold {4}: {5}".format(accepted, len(links), share * 100, last,
                                       threshold, "met" if met else "not met"))
 
@@ -897,6 +995,30 @@ def cmd_history(nb, domain, args):
         print("{0} is merged into {1}; showing {1}".format(pid, canon),
               file=sys.stderr)
     print("\n".join(problem_block(v, canon)))
+
+
+SETTABLE = {"auto_link": {"on": True, "off": False}}
+
+
+def cmd_set(nb, domain, args):
+    """Flip a notebook.json flag (today only auto_link), on the user's word."""
+    if args.key not in SETTABLE:
+        raise SimError("unknown key {0!r}; settable: {1}".format(
+            args.key, ", ".join(sorted(SETTABLE))))
+    values = SETTABLE[args.key]
+    if args.value not in values:
+        raise SimError("{0} takes {1}".format(args.key, " or ".join(values)))
+    pull(nb, write=True)
+    _check_domain(load_meta(nb), domain)
+    raw = json.loads((nb / META).read_text(encoding="utf-8"))
+    if raw.get(args.key, False) is values[args.value]:
+        print("{0} already {1}".format(args.key, args.value))
+        return
+    raw[args.key] = values[args.value]
+    (nb / META).write_text(json.dumps(raw, indent=2, sort_keys=True) + "\n",
+                           encoding="utf-8")
+    commit(nb, "set {0} {1}".format(args.key, args.value))
+    print("{0} set {1}".format(args.key, args.value))
 
 
 def cmd_land(nb, domain, args):
@@ -975,7 +1097,8 @@ def main(argv=None):
     pi.add_argument("--agreement-last", dest="agreement_last", type=int)
     pi.add_argument("--agreement-threshold", dest="agreement_threshold", type=float)
     pa = sub.add_parser("append", parents=[common])
-    pa.add_argument("type", choices=("problem", "attempt", "link", "alias", "land"))
+    pa.add_argument("type", choices=("problem", "attempt", "link", "alias", "land",
+                                     "unlink"))
     pa.add_argument("--record", required=True, help="the record as JSON")
     pv = sub.add_parser("verdict", parents=[common])
     pv.add_argument("--project", required=True)
@@ -989,6 +1112,11 @@ def main(argv=None):
     pg = sub.add_parser("agreement", parents=[common])
     pg.add_argument("--last", type=int)
     pg.add_argument("--threshold", type=float)
+    pg.add_argument("--notice", action="store_true",
+                    help="print only the Step 9 notice line, or nothing")
+    ps = sub.add_parser("set", parents=[common])
+    ps.add_argument("key")
+    ps.add_argument("value")
     ph = sub.add_parser("history", parents=[common])
     ph.add_argument("--problem", required=True)
     pn = sub.add_parser("land", parents=[common])
@@ -1007,7 +1135,7 @@ def main(argv=None):
     commands = {"init": cmd_init, "append": cmd_append, "verdict": cmd_verdict,
                 "render": cmd_render, "validate": cmd_validate,
                 "count": cmd_count, "agreement": cmd_agreement,
-                "history": cmd_history, "land": cmd_land}
+                "history": cmd_history, "land": cmd_land, "set": cmd_set}
     try:
         rc = commands[args.command](nb, args.domain, args)
     except SimError as e:

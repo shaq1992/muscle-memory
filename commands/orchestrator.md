@@ -621,6 +621,12 @@ nothing more, today's flow exactly; a "missing" line is also appended as a
 Exit 0 (on): pass the line's path and domain to every call as
 `--notebook <path> --domain <domain>`, and:
 
+**Linking mode first.** Run `sim.py agreement --notice` and print its line, if
+any, verbatim. "linking is automatic" means the user has flipped `auto_link`
+on: (a) runs in its automatic form. A line saying the bar is met is the notice
+that linking CAN go automatic; only the user's word runs
+`sim.py set auto_link on`. No line: (a) runs as written.
+
 a. **Links, in ONE AskUserQuestion batch**, one question per observation this
    ingest appended (the script's summary names each `L<n>`; on the grill lane,
    the lines copied by hand). From the notebook's `NOTEBOOK.md`, propose one
@@ -636,6 +642,15 @@ a. **Links, in ONE AskUserQuestion batch**, one question per observation this
    `"problem": "new"` plus `new_problem` (`hypothesis`, `opened` today,
    `opened_by: "user"`, `project`, `tags`): one write opens it with its link.
    "Leave unlinked" writes nothing. A link on a held problem reopens it.
+   **Automatic form** (flag on): an observation whose best proposal is an
+   EXISTING P-ID is linked without asking, with `verdict: "auto"` and
+   `proposed_by: "orchestrator"`, and listed in the reply as one line
+   (`SIM auto-linked L<n> -> P-NNNN; say so to undo`). A new problem or
+   "leave unlinked" still goes in the batch. When the user says an auto link
+   is wrong, `sim.py append unlink --record '<json>'` (`observation`
+   `project` and `ref`, `reason`, `date` today, `by: "user"`) undoes it and
+   withdraws any recurrence it caused; then ask the batch question for that
+   observation, with the wrong P-ID as the proposal.
 b. **Count the session, after its links** (the session's own observations come
    before its "no recurrence" count): `sim.py verdict --project <project
    directory name> --plan <plan_name> --session <NN> --kind implement|grill
