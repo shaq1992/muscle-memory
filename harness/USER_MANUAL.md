@@ -29,8 +29,8 @@ self-improver flow (or upstream releases):
 ```
 .claude/
   commands/       -- invocable commands ONLY (everything here shows in the skills listing)
-  agents/         -- workflow agents (self-improver, investigator, experimenter,
-                     garbage_collector, jira_agent)
+  agents/         -- workflow agents (self-improver, sim-reviewer, investigator,
+                     experimenter, garbage_collector, jira_agent)
   hooks/          -- deterministic hooks: git_guardrails.py, enforce_phase_closing.py,
                      enforce_handback.py, enforce_grill_handback.py,
                      arm_handback_marker.py, enforce_orchestrator_isolation.py,
@@ -41,12 +41,14 @@ self-improver flow (or upstream releases):
     harness_glossary.md    -- vocabulary owned by the command system
     procedures/            -- git_strategy, closing_sequence, monitoring,
                               verification_cases, self_improvement, precedence,
-                              comms (portable law)
+                              comms, sim_loop (portable law)
     templates/             -- prd_schema, plan_schema, claude_md_skeleton,
                               state_schema, handback_schema,
+                              grill_handback_schema, sim_record_schema,
                               preferences_template.md
     scripts/               -- validate_prompt.py, assemble_dispatch.py,
                               ingest_handback.py, handback_validation.py,
+                              close_observations.py, sim.py,
                               validate_state.py, migrate_state_v2.py,
                               make_portable_zip.sh
     tests/                 -- stdlib-unittest suite for the hooks and scripts
@@ -375,6 +377,52 @@ sub-agent (`agents/jira_agent.md`), which reads `jira_site`, `jira_project_key`,
 on the caller's instruction without a preview gate, so the caller obtains any user
 confirmation BEFORE dispatching it. It never writes to the repo or runs mutating git.
 Caller-side routing lives in `commands/orchestrator.md`'s "Delegating to sub-agents".
+
+## The SIM loop (self-improvement memory)
+
+Optional, and off unless you set the `sim_notebook` key in `preferences.md` to a
+local clone of a private notebook repo. With it on, the self-improvement loop
+remembers: each recurring problem (`P-NNNN`, one root-cause hypothesis), each
+attempt to fix it, what the attempt predicted, and whether the problem came back.
+The loop's shape is `harness/procedures/sim_loop.md`. The records are defined in
+`harness/templates/sim_record_schema.md`, and `harness/scripts/sim.py` is their
+only writer.
+
+- **The fallback line.** Every self-improver call and every ingest prints one line
+  from `sim.py locate`: "off (no sim_notebook key)", "configured at <path> but
+  missing" (warned, logged as an observation, never blocking), or "on". Off or
+  missing means exactly the loop without memory.
+- **An improvement** cites or opens a problem and writes its prediction before the
+  edit. It then goes through a separate `sim-reviewer` (accept, revise or reject; a
+  reject blocks unless you override in one word), and is appended as an attempt.
+  Rejected attempts are kept too. See `harness/procedures/self_improvement.md`.
+- **At every ingest** (orchestrator Step 9, "SIM steps"), the orchestrator:
+  - proposes a problem for each new observation in one AskUserQuestion batch, and
+    you confirm or change it. "Leave unlinked" writes no record;
+  - counts the session;
+  - reports verdict changes in one line (`P-0012 attempt 3: recurred`, `held`,
+    `reopened`);
+  - pushes the notebook once.
+
+  An attempt is under observation once it lands. It is "recurred" when a confirmed
+  link names a later observation, and "held" after 10 counted sessions without one.
+- **Landing** is the merge to `main`. A self-improver commit on a plan branch is
+  appended "accepted, not landed". After you merge, the orchestrator runs
+  `sim.py land --repo <harness repo> --ref origin/<default branch>`, which appends
+  one land record per attempt whose commits all reached that branch (Step 12).
+- **Observations outside a handback.** `close_observations.py --add --tag <tag>
+  --description "..."` is the orchestrator's only way to append one; it prints the
+  new line's `L<n>`. A `fixed` close names its notebook attempt with
+  `--attempt P-NNNN/A<n>`, and the notebook's verdict says whether it held.
+- **Automatic linking.** It starts off and is turned on only by you. While it is
+  off, an ingest where your agreement with the proposed links meets the bar in
+  `notebook.json` (90% of the last 30 live links by default; backfill does not
+  count) prints one notice line. To turn it on, run
+  `sim.py set auto_link on --notebook <path> --domain <domain>`. From then on, links
+  to existing problems are written without asking and listed in the reply, while
+  new problems and merges still ask you. To undo a wrong automatic link, say so;
+  the orchestrator writes an unlink record, which withdraws any "recurred" it
+  caused.
 
 ## Git strategy (the PR law)
 
