@@ -117,6 +117,12 @@ record a re-scope exists from minute one (see the `## Scope changes` subsection 
 | `ABANDONED` | The session stopped deliberately without completing the work. |
 | `COMPLETE` | The dispatched scope was finished. |
 
+When the prompt or a handed row states that the session's merge is followed by a
+deployment, `COMPLETE` also requires that deployment confirmed live and healthy by the
+check stated there; until then the handback stays `OPEN`, or `PARTIAL` if the session
+ends, with the PR and deploy state under `## For the next session` (the rule is owned by
+Step 5 of `commands/grill_and_implement.md`; edit the two in lockstep).
+
 All four are the FILE-level vocabulary, but only `PARTIAL`, `ABANDONED` and
 `COMPLETE` are TERMINAL states: `OPEN` is the stub written at session start.
 A live session stops for many reasons that are not a close -- waiting on a
