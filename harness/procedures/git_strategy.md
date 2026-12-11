@@ -197,16 +197,24 @@ or any other Claude-run path to the protected branch.
 **Orchestrated sessions open NO PR of their own.** A session dispatched by an
 orchestrated plan ends at step 4 of the per-work-unit flow: it merges into
 the plan's accumulation branch (`integration/<plan_name>` unless a declared one
-is in force) and stops there. It does not run `gh pr create`, and it never
-targets the protected branch. This holds even when the session is run by a
+is in force) directly, opening NO PR onto it, and it never targets the
+protected branch. This holds even when the session is run by a
 command that opens a PR in its standalone mode -- the presence of an
 orchestration block in the prompt replaces that command's own PR step with the
-merge into the accumulation branch. Only the PLAN opens a PR, per the flow
-above -- once at plan end, or earlier on the user's word when a declared
-accumulation branch is in force. Without this rule every session of a
-long-running plan would open its own PR to the protected branch, flooding
-review and destroying the single-accumulation-point model the accumulation
-branch exists to provide.
+merge into the accumulation branch. Apart from the directed onward PR below,
+only the PLAN opens a PR, per the flow above -- once at plan end, or earlier
+on the user's word when a declared accumulation branch is in force. Without
+this rule every session of a long-running plan would open its own PR to the
+protected branch, flooding review and destroying the single-accumulation-point
+model the accumulation branch exists to provide. **The one exception, only
+when directed:** when the prompt or a handed row directs a PR from the
+accumulation branch onto a further branch (e.g. a deploy branch), the session
+opens it itself after its merge, checking the active gh account per "Identity
+and auth (gh)" below; the USER merges it with `! gh pr merge <n> --merge`
+while the session waits with its handback OPEN, and Claude never merges it.
+It is never opened unless directed. Lockstep partner:
+`commands/grill_and_implement.md` Step 4 ORCHESTRATED item 4 -- a change to
+either updates both.
 
 **PR title/body convention:** the no-AI-attribution law extends verbatim to PR
 titles and bodies. Fixed body shape: the plan one-liner; a bulleted phase list
