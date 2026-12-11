@@ -146,7 +146,12 @@ dispatch, whose `## Orchestration` block carries a `Requirements doc:` field) ->
 session does the work and writes a handback -> back in the orchestrator, you say the
 session came back and it ingests the handback -> repeat. Implementation sessions merge
 into the plan's accumulation branch (`integration/<plan_name>` by default) and open
-no PR; grilling sessions write a requirements doc and touch no branch. When you
+no PR of their own onto it. Only when the prompt or a handed row directs it does a
+session open an onward PR (from the accumulation branch onto a further branch, e.g. a
+deploy branch), which you merge in that session with `! gh pr merge <n> --merge`
+while its handback stays OPEN (owner: `harness/procedures/git_strategy.md`,
+"Orchestrated sessions open NO PR of their own"). Grilling sessions write a
+requirements doc and touch no branch. When you
 declare the plan done, the orchestrator pushes the accumulation branch and opens ONE
 pull request that YOU merge. Full detail: "The orchestrated lane" below.
 
@@ -284,7 +289,12 @@ Schemas: `harness/templates/state_schema.md` (state) and
    by the closing hook -- works on
    `<plan_name>-session-<NN>` cut from the plan's accumulation branch
    (`integration/<plan_name>` by default, or a declared branch such as `fix/<name>`),
-   merges back into it, and opens NO PR of its own. A grilling dispatch
+   merges back into it, and opens NO PR of its own onto it. Only when the prompt or a
+   handed row directs it, the session then opens an onward PR from the accumulation
+   branch onto a further branch (e.g. a deploy branch); you merge it in that session
+   with `! gh pr merge <n> --merge` while the handback stays `OPEN` (owner:
+   `harness/procedures/git_strategy.md`, "Orchestrated sessions open NO PR of their
+   own"). A grilling dispatch
    (`--command orchestrated_grill`) is received by `/orchestrated_grill` instead of
    `/grill_and_implement`: it holds no tree, grills with no question cap until you say
    "stop asking questions", then writes the requirements doc at the block's
@@ -586,7 +596,7 @@ its words.
 | Command | When to use | Key outputs |
 |---------|-------------|-------------|
 | /orchestrator | The primary flow for a plan -- including one whose later steps are not knowable up front (init, resume, dispatch, ingest) | State file in docs/orchestration/ + session prompts in docs/prompts/DDMMYY/ + one plan-end PR you merge |
-| /grill_and_implement | Task too small for a plan -- and the receiver of an orchestrated IMPLEMENTATION session prompt (grilling prompts go to /orchestrated_grill) | Brief in docs/quick/ + a quick/<slug> PR you merge (orchestrated: a handback, no PR) |
+| /grill_and_implement | Task too small for a plan -- and the receiver of an orchestrated IMPLEMENTATION session prompt (grilling prompts go to /orchestrated_grill) | Brief in docs/quick/ + a quick/<slug> PR you merge (orchestrated: a handback; no PR of its own, only a directed onward PR -- see git_strategy.md) |
 | /orchestrated_grill | Receiving an orchestrator-dispatched requirements-grilling prompt (one carrying an `## Orchestration` block and a `Requirements doc:` field) | Requirements doc in docs/orchestration/<plan>/requirements/ + a lean grill handback; no branch, no commits, no PR |
 | /grilling_session | Phased-plan lane: planning a plan whose phases are all knowable up front (mixed / functional / technical) | PRD + plan in docs/ |
 | /write_prompt | Phased-plan lane: ready to implement a phase | Validated reference-based prompt in docs/prompts/DDMMYY/ |
