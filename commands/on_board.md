@@ -168,10 +168,14 @@ A short (~15 line) tour, novice-appropriate:
   -> the session does the work and writes a handback -> back in the orchestrator, it
   ingests the handback and proposes the next session -> repeat. Implementation
   sessions merge into the plan's accumulation branch (`integration/<plan_name>` by
-  default) and open no PR; grilling sessions write a requirements doc and touch no
-  branch. When you declare the plan done, the orchestrator pushes the accumulation
-  branch and opens ONE pull request that YOU merge (Claude has no path to your
-  protected branch -- enforced by the hooks verified in Step 7).
+  default) and open no PR of their own onto it (only an onward PR the prompt or a
+  handed row directs, e.g. onto a deploy branch, which you merge in that session with
+  `! gh pr merge <n> --merge`; owner: `harness/procedures/git_strategy.md`,
+  "Orchestrated sessions open NO PR of their own"); grilling sessions write a
+  requirements doc and touch no branch. When you declare the plan done, the
+  orchestrator pushes the accumulation branch and opens ONE pull request that YOU
+  merge (Claude has no path to your protected branch -- enforced by the hooks
+  verified in Step 7).
 - **The phased-plan lane (alternative):** for a plan whose phases are all knowable up
   front -- `/grilling_session <plan>` writes a PRD + phased plan -> `/write_prompt
   <plan> <N>` compiles each phase prompt -> paste it into a fresh session; it also
