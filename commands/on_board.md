@@ -175,7 +175,9 @@ A short (~15 line) tour, novice-appropriate:
   requirements doc and touch no branch. When you declare the plan done, the
   orchestrator pushes the accumulation branch and opens ONE pull request that YOU
   merge (Claude has no path to your protected branch -- enforced by the hooks
-  verified in Step 7).
+  verified in Step 7); if a session's directed onward PR already targets the
+  accumulation branch's base, that PR is the plan PR and no second one is opened
+  (owner: `git_strategy.md`, Plan-end PR flow step 1).
 - **The phased-plan lane (alternative):** for a plan whose phases are all knowable up
   front -- `/grilling_session <plan>` writes a PRD + phased plan -> `/write_prompt
   <plan> <N>` compiles each phase prompt -> paste it into a fresh session; it also
