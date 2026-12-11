@@ -372,6 +372,16 @@ applies them verbatim rather than anyone re-authoring), `## For the next
 session` (advisory judgement only), and `## Structural observations` (same closed
 vocabulary as above, or `none`).
 
+**Known post-merge deployment: COMPLETE waits for it.** When the prompt or a handed row
+says this session's merge is followed by a deployment (e.g. a PR the user merges onto a
+branch whose pipeline deploys), the release is part of the dispatched scope. Keep the
+handback `OPEN` after the merge or PR (the hook allows stops while `OPEN`), wait for the
+user to say the merge is done, then confirm the deployment is live and healthy with the
+check the prompt or rows name, and only then write `COMPLETE`. If the session must end
+first, write `PARTIAL` and say under `## For the next session` whether the PR is open or
+merged and that the deployment is not yet confirmed. Never infer a deploy step from
+silence; with none stated, close as above.
+
 Do NOT append to `docs/observations.md` yourself in this mode -- the orchestrator's
 ingest copies those lines across when it ingests the handback, and appending here would
 double every entry.
