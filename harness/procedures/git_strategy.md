@@ -199,7 +199,11 @@ direction; a plan may NOT use it to substitute a standby/manual-merge handover
 or any other Claude-run path to the protected branch.
 
 **Orchestrated sessions open NO PR of their own.** A session dispatched by an
-orchestrated plan ends at step 4 of the per-work-unit flow: it merges into
+orchestrated plan ends at step 4 of the per-work-unit flow -- or later: after
+the user has merged a directed onward PR (below), and, where the prompt or a
+handed row states that a deployment follows this session's merge, once the
+deploy is confirmed (`commands/grill_and_implement.md` Step 4 item 4 and
+Step 5): it merges into
 the plan's accumulation branch (`integration/<plan_name>` unless a declared one
 is in force) directly, opening NO PR onto it, and it never targets the
 protected branch. This holds even when the session is run by a
