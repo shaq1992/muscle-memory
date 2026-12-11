@@ -292,6 +292,11 @@ Step 8 clears.
      access, a credential or a tool is backed by a handed row saying it
      exists; otherwise the step is written as conditional, with what to do
      if it is unavailable.
+   - **Name a known post-merge deployment.** When the session's merge is
+     followed by a deployment (e.g. its branch's pipeline deploys), the body
+     or a handed row names that deploy step and the project's live/healthy
+     check: `commands/grill_and_implement.md` Step 5 keeps the handback `OPEN`
+     until that check passes and never infers a deploy step from silence.
    - **Every stated fact has a row.** A factual claim in the body cites its
      E-ID (which must then be in `--rows`) or is removed -- item 5, made
      checkable at authoring time.
