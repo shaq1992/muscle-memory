@@ -365,7 +365,10 @@ Distinguishable end states are the POINT of writing the stub early:
    inferring a death from the status alone.
 2. **`PARTIAL` or `ABANDONED`** is an honest early exit, with whatever real
    work landed captured in `## Delta`.
-3. **`COMPLETE`** is a real close.
+3. **`COMPLETE`** is a real close. When a deployment is stated to follow the
+   merge, the stub stays `OPEN` (still working) until the user's merge and a live,
+   healthy deploy check (Status-table note above; owner: Step 5 of
+   `commands/grill_and_implement.md`).
 4. **No file at all** means the session was never run.
 
 A design that writes the handback only at the end cannot achieve this: a dead

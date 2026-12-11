@@ -171,7 +171,11 @@ accumulation branch:
    branch for `integration/<plan_name>`, or the base named in a declared
    branch's settled row. With a declared accumulation branch the user may ask
    for this PR at ANY time, not only at plan end; the orchestrator opens it on
-   their word and the plan continues.
+   their word and the plan continues. When that base is itself the branch a
+   prompt or handed row directs an onward PR onto (e.g. `integration/<plan>`
+   cut from a deploy branch), the session's directed onward PR (see
+   "Orchestrated sessions open NO PR of their own") IS this PR: the session
+   opens it, and the orchestrator does not open a second one.
 2. **User-gated:** the USER merges the PR with a `!`-prefixed
    `gh pr merge <n> --merge` -- the keystroke IS the approval, and its output
    lands in the transcript. Claude NEVER runs `gh pr merge` (the guardrail

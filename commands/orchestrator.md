@@ -375,8 +375,11 @@ Step 8 clears.
    mode, so a renamed heading silently drops it back into standalone, where it
    would open a pull request. What comes back is a session that worked on the
    branch the block names and merged into the block's accumulation branch,
-   opening no pull request of its own, per the orchestrated-no-self-PR rule in
-   the plan-end PR flow of @.claude/harness/procedures/git_strategy.md.
+   opening no pull request of its own (apart from an onward PR the prompt or a
+   handed row directs, e.g. onto a deploy branch, which the session opens and
+   the user merges in that session with its handback OPEN), per the
+   orchestrated-no-self-PR rule in the plan-end PR flow of
+   @.claude/harness/procedures/git_strategy.md.
    In the grilling lane the receiving command is instead
    `commands/orchestrated_grill.md` (NOT `/grill_and_implement`): it reads
    `Requirements doc:` verbatim, ignores the branch fields, and holds no tree

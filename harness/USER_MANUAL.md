@@ -322,7 +322,10 @@ Schemas: `harness/templates/state_schema.md` (state) and
 `Status: OPEN` means the session died or is still working (the orchestrator asks you
 which), `PARTIAL` / `ABANDONED` is an
 honest early exit, `COMPLETE` is a real close, and no file at all means the session was
-never run. The abandon path deliberately costs about three lines -- a status field and
+never run. When the prompt or a handed row states a deployment follows the merge,
+`COMPLETE` waits for your merge and a live, healthy deploy check (until then `OPEN`, or
+`PARTIAL` naming PR and deploy state; owner: `commands/grill_and_implement.md` Step 5).
+The abandon path deliberately costs about three lines -- a status field and
 one sentence -- because an expensive escape hatch produces silent abandonment, not
 better reports.
 
