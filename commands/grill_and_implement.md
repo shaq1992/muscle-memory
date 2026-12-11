@@ -1,5 +1,5 @@
 ---
-description: Lightweight grill-then-build for tasks too small for a full plan. Runs a mixed-style grilling capped at 8 questions, writes a short brief to docs/quick/<slug>_brief.md, gates go/no-go via AskUserQuestion, then implements in-session. Standalone it ends in a quick/<slug> PR the user merges; handed a prompt carrying an "## Orchestration" block it runs as an orchestrated session instead -- session branch, merge into the plan's accumulation branch, handback, no PR.
+description: Lightweight grill-then-build for tasks too small for a full plan. Runs a mixed-style grilling capped at 8 questions, writes a short brief to docs/quick/<slug>_brief.md, gates go/no-go via AskUserQuestion, then implements in-session. Standalone it ends in a quick/<slug> PR the user merges; handed a prompt carrying an "## Orchestration" block it runs as an orchestrated session instead -- session branch, merge into the plan's accumulation branch, handback, no PR of its own (only an onward PR the prompt directs, which the user merges in-session).
 argument-hint: <slug> <task> (slug = short kebab-case slug max 20 chars; then describe the task + @file references) -- or paste / @-reference an orchestrated session prompt, which names this command itself
 ---
 
@@ -266,7 +266,8 @@ The brief is the ONLY document this command produces, and it doubles as the PR b
 (Step 4) -- write it to stand alone for a PR reviewer.
 
 **ORCHESTRATED ONLY.** The brief is still written, but it no longer doubles as a PR body
-because no PR is opened. It is a working document for this session; the session's durable
+because the session opens no PR of its own (a directed onward PR, Step 4 item 4, is not
+built from it). It is a working document for this session; the session's durable
 output is the handback, and the plan's memory of record is the state file -- which this
 session NEVER writes. Anything that must survive the session goes in the handback's
 `## Delta`, pre-formatted in the state file's table shape, for the orchestrator to ingest.
@@ -325,11 +326,25 @@ protected-branch invariant of `harness/procedures/git_strategy.md` holds identic
    `git branch -d` (never `-D`).
    Each is its own Bash call, checked before the next; if one fails, stop there as that
    step says -- never reset, never delete to clean up -- and report it in the handback.
-4. **Open NO pull request.** Only the PLAN opens a PR -- from the accumulation branch, by
-   the orchestrator, on the user's word. If every session opened its own PR the review
-   queue would flood and the accumulation branch would stop being the plan's single
-   accumulation point. The zero-commit rule applies unchanged: a session branch with no
-   commits skips push/merge/delete and says so plainly.
+4. **Open NO pull request onto the accumulation branch.** The session merges into it
+   directly (item 3), and it never targets the protected branch. Otherwise only the PLAN
+   opens a PR -- from the accumulation branch, by the orchestrator, on the user's word. If
+   every session opened its own PR the review queue would flood and the accumulation
+   branch would stop being the plan's single accumulation point. The zero-commit rule
+   applies unchanged: a session branch with no commits skips push/merge/delete and says
+   so plainly.
+
+   **One exception, only when directed: an onward PR.** When the prompt or a handed row
+   directs a PR from the accumulation branch onto a further branch (e.g. a deploy branch
+   whose pipeline deploys), the session opens it itself, after item 3: confirm the active
+   gh account owns the repo, per "Identity and auth (gh)" in
+   `harness/procedures/git_strategy.md`, then `gh pr create` with the base the prompt or
+   row names (never the protected branch; no AI attribution in title or body). Print the
+   user's one-line merge command (`! gh pr merge <n> --merge`) and WAIT IN THIS SESSION,
+   handback still `OPEN`, for the user to say it is merged -- Claude never merges it.
+   Then go on to the deploy check in Step 5. If `gh pr create` is refused, stop and give
+   the user the exact command to run. Never open such a PR unless directed; never infer
+   one from a branch that happens to deploy.
 
 ## Delegating to sub-agents (caller-side rule, both modes)
 
