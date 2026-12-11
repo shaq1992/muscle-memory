@@ -153,7 +153,10 @@ while its handback stays OPEN (owner: `harness/procedures/git_strategy.md`,
 "Orchestrated sessions open NO PR of their own"). Grilling sessions write a
 requirements doc and touch no branch. When you
 declare the plan done, the orchestrator pushes the accumulation branch and opens ONE
-pull request that YOU merge. Full detail: "The orchestrated lane" below.
+pull request that YOU merge (if a session's directed onward PR already targets that
+branch's base, that PR is the plan PR and no second one is opened; owner:
+`harness/procedures/git_strategy.md`, Plan-end PR flow step 1). Full detail: "The
+orchestrated lane" below.
 
 ### The phased-plan lane (alternative)
 
@@ -315,8 +318,10 @@ Schemas: `harness/templates/state_schema.md` (state) and
    gate every batch -- promotion of a row into CLAUDE.md most explicitly of all.
 5. **You declare the plan done.** Only then does the plan-end PR flow fire -- push
    the accumulation branch, `gh pr create` onto its base, and you merge. (A declared
-   accumulation branch's PR may also be asked for at any time.) Nothing else in this
-   lane ever reaches the protected branch.
+   accumulation branch's PR may also be asked for at any time.) If a session's directed
+   onward PR already targets that base, it is the plan PR and no second one is opened
+   (owner: `harness/procedures/git_strategy.md`, Plan-end PR flow step 1). Nothing
+   else in this lane ever reaches the protected branch.
 
 **The legible end states** come from writing the handback stub early: a stub still at
 `Status: OPEN` means the session died or is still working (the orchestrator asks you
