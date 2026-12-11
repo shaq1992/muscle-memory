@@ -855,7 +855,9 @@ accumulation branch, the user may ask for a PR at ANY time. On that ask: run
 git_strategy.md's active-account check, push the accumulation branch, open a PR
 from it onto the base named in its settled row (never the protected branch unless
 that IS the base) using the same title/body convention, and record the PR link in
-`## Orchestrator log`. The plan does NOT end and the header `Status:` is
+`## Orchestrator log`. If a session's directed onward PR already targets that base
+(git_strategy.md Plan-end PR flow step 1), open no second PR; record that PR's link
+(and whether it is merged) instead. The plan does NOT end and the header `Status:` is
 unchanged. The user merges; the orchestrator never runs `gh pr merge`.
 
 On the user's declaration that the plan is done:
@@ -863,7 +865,9 @@ On the user's declaration that the plan is done:
 1. Push the accumulation branch and open the pull request onto its base per the
    plan-end PR flow in @.claude/harness/procedures/git_strategy.md -- including its
    active-account check and its title/body convention. Nothing about that flow
-   is special-cased here.
+   is special-cased here: per its step 1, if a session's directed onward PR already
+   targets that base, open no second PR; item 2 records that PR's link (and whether it
+   is merged) instead.
 2. Record the PR link in the state file.
 3. Set the header `Status:` -- the PLAN-level status, owned by
    @.claude/harness/templates/state_schema.md -- to its terminal value per that
