@@ -93,8 +93,36 @@ ID_MAX = 999
 # state files); present, it must parse and appear once.
 CODE_REVIEW_PREFIX = "- Last code review:"
 CODE_REVIEW_RE = re.compile(
-    r"^- Last code review: (none|[0-9a-f]{7,40}); sessions since: (\d+)\s*$"
+    r"^- Last code review: (none|[0-9a-f]{7,64}); sessions since: (\d+)\s*$"
 )
+
+# The OPTIONAL addenda record in ## Orchestrator log (state_schema.md): every
+# addendum handback ingest_handback.py has applied, by name, written in the
+# same atomic state write as its rows. A second ingest of a listed addendum
+# is refused, so its ADD rows are never stamped twice. Absent is valid.
+ADDENDA_PREFIX = "- Addenda ingested:"
+ADDENDUM_NAME_PATTERN = r"\d{2,}-add[1-9]\d*"
+ADDENDA_RE = re.compile(
+    r"^- Addenda ingested: ({0}(?:, {0})*)\s*$".format(ADDENDUM_NAME_PATTERN)
+)
+
+
+def addenda_ingested(lines):
+    """(names, index) of the '- Addenda ingested:' line in ## Orchestrator
+    log: names is the list of '<NN>-add<k>' entries, index the line's index
+    in `lines`. ([], None) when the line is absent. A malformed line yields
+    (None, index) -- the caller fails closed."""
+    bounds = section_bounds(lines, LOG_HEADING)
+    if bounds is None:
+        return [], None
+    for i in range(bounds[0], bounds[1]):
+        stripped = lines[i].strip()
+        if stripped.startswith(ADDENDA_PREFIX):
+            m = ADDENDA_RE.match(stripped)
+            if m is None:
+                return None, i
+            return m.group(1).split(", "), i
+    return [], None
 
 
 def fmt_id(n):
@@ -366,7 +394,10 @@ def check_state_structure(lines):
          into exactly 5 cells -- more signals an embedded literal pipe);
       6. the OPTIONAL '- Last code review: <none or sha>; sessions since:
          <N>' line in ## Orchestrator log, when present, parses and appears
-         once (absent is valid: older state files predate it).
+         once (absent is valid: older state files predate it);
+      7. the OPTIONAL '- Addenda ingested: <NN>-add<k>, ...' line in
+         ## Orchestrator log, when present, parses and appears once (absent
+         is valid; ingest_handback.py writes it).
     """
     failures = []
 
@@ -509,6 +540,26 @@ def check_state_structure(lines):
                     "FAIL state: unparseable '{0}' line in {1} -- expected "
                     "'{0} <none or commit sha>; sessions since: <N>': "
                     "{2!r}".format(CODE_REVIEW_PREFIX, LOG_HEADING, line[:80])
+                )
+
+    # (7) Optional addenda record: parses and appears at most once.
+    if log_bounds is not None:
+        addenda_lines = [
+            lines[i].strip() for i in range(log_bounds[0], log_bounds[1])
+            if lines[i].strip().startswith(ADDENDA_PREFIX)
+        ]
+        if len(addenda_lines) > 1:
+            failures.append(
+                "FAIL state: '{0}' appears {1} times in {2} (at most "
+                "once)".format(ADDENDA_PREFIX, len(addenda_lines),
+                               LOG_HEADING)
+            )
+        for line in addenda_lines:
+            if not ADDENDA_RE.match(line):
+                failures.append(
+                    "FAIL state: unparseable '{0}' line in {1} -- expected "
+                    "'{0} <NN>-add<k>[, <NN>-add<k>...]': {2!r}".format(
+                        ADDENDA_PREFIX, LOG_HEADING, line[:80])
                 )
 
     return failures

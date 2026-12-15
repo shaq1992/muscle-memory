@@ -74,6 +74,53 @@ The no-git, no-access hand-off: same harness, no history; upgrade = re-extract +
 re-run `/bootstrap_to_custom_commands`. Produced only by
 `harness/scripts/make_portable_zip.sh`, so no per-project file can ride along.
 
+## Upgrading to 8.0 (existing clone installs)
+
+### What is new in 8.0
+
+- **Cheaper reading agents.** The agents that mostly read and summarize (the
+  investigator, the state-file garbage collector and the Jira agent) now run on
+  Sonnet. The agents that write or judge harness changes stay on your session's model.
+- **A status line.** Under the prompt: model and effort, a context bar that turns
+  yellow then red as the session nears auto-compact, and the plan and session you are
+  in -- including a note when a session's handback is waiting to be ingested.
+- **Loop proposals.** When you keep asking the orchestrator for the same check, it may
+  propose a `/loop` for it, with a stop condition and a time or pass limit. It never
+  starts one without your yes.
+- **Sessions tell the orchestrator they are done.** A finished session whose handback
+  passes its checks asks you, then sends the orchestrator one "Handback ready" line; the
+  orchestrator re-checks and ingests it. The next session still waits for your word.
+  Extra work you ask for after that goes in a small addendum handback, ingested once on
+  its own. If the orchestrator is closed, you tell it yourself, as before.
+- **A code review every 5 sessions.** After every fifth session that merged code, the
+  orchestrator starts Claude Code's built-in `/code-review` in the background, and runs
+  one last review before the plan's PR. Findings are fixed in the next session or listed
+  in the PR body.
+- **Tests run in CI** on the harness repo itself (a tests-only GitHub Action; no secrets,
+  no AI reviewer). This affects contributors, not your install.
+- **A slimmer orchestrator.** Steps it rarely needs now load only when used, so each
+  orchestrator session starts with less to read.
+
+### How to upgrade
+
+In each project with a clone install, with no harness session running:
+
+1. `git -C .claude pull` -- updates the harness. Your `preferences.md`,
+   `settings.json` and `CLAUDE.md` are not tracked, so the pull never touches them.
+2. Re-run `/bootstrap_to_custom_commands` in a Claude Code session at the project root.
+   **This step is required for the status line:** a plain pull ships the script but
+   does not switch it on. Bootstrap adds it to `.claude/settings.json` -- unless you
+   already have a status line (in that file, in `.claude/settings.local.json`, or in
+   `~/.claude/settings.json`), which it keeps and reports as "existing status line kept".
+   Nothing else in your settings changes.
+
+Plans already in progress carry on as they are: their state files and handbacks stay
+valid, and the new behaviour (status line, "Handback ready" messages, review cadence)
+applies from the next orchestrator session after the upgrade. Session-to-orchestrator
+messages need a recent Claude Code (tested on 2.1.347); without one, you tell the
+orchestrator a session is done, as before. Zip installs: re-extract the new zip, then
+step 2.
+
 ## Read more
 
 `INSTALL.md` (in `harness/`) -- both paths in detail, the owner-port recipe, and

@@ -419,6 +419,15 @@ do the work -- a new branch cut per "Extra work after the close" in
 `harness/procedures/git_strategy.md` -- and finalize again. The orchestrator never sees
 the early terminal handback as finished.
 
+**Without an `Orchestrator session:` field, ask before reopening.** In manual hand-off
+mode the user tells the orchestrator directly, so the session cannot know whether the
+handback was already ingested -- and reopening an ingested one feeds its old rows in a
+second time. So before reopening, ask through AskUserQuestion whether the orchestrator
+was already told: "Already told, or not sure: use an addendum" (recommended -- always
+safe) or "Not told yet: reopen this handback". Reopen only on "Not told yet"; otherwise
+write an addendum ("Extra work after the report" below). With the field, no question is
+needed: the session knows whether it sent the message.
+
 ### Tell the orchestrator (ORCHESTRATED ONLY, when the block names `Orchestrator session:`)
 
 Without that field, skip this: the user tells the orchestrator, as today. With it, the
@@ -456,7 +465,7 @@ next: the orchestrator may already have ingested it.
 ### Extra work after the report: the addendum handback (ORCHESTRATED ONLY)
 
 When the user asks for more after the session reported (message sent, or the user says
-the orchestrator was already told), the new work goes in an ADDENDUM handback, never into
+the orchestrator was already told or is not sure), the new work goes in an ADDENDUM handback, never into
 the first one. Shape and checks are owned by `harness/templates/handback_schema.md`
 ("Addendum handbacks"); in short:
 

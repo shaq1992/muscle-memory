@@ -51,7 +51,12 @@ Checks, in order:
   3. OPEN -> ALLOW, keeping the marker so the checks still run once the
      status turns terminal;
   4. ABANDONED -> ALLOW and remove the marker. The abandon path must cost
-     about THREE LINES: a status field and one sentence;
+     about THREE LINES: a status field and one sentence. An ADDENDUM
+     (<NN>-add<k>.md) is the one exception that adds a line: its
+     "Addendum to:" link is checked even when ABANDONED (check 5d), because
+     the ingest checks it for every non-OPEN status -- so its minimum is the
+     Status line, the link line and one sentence, and a block for an
+     addendum prints that three-line minimum with the real link filled in;
   5. PARTIAL or COMPLETE -- the statuses that claim real work landed -- run
      every remaining check and report ALL failures in ONE block, so a session
      never learns about its defects one round-trip at a time:
@@ -202,10 +207,32 @@ def _allow():
     sys.exit(0)
 
 
-def _block(reason):
-    full = "{0}\n\nThe MINIMAL content that unblocks this: the Status line exactly, a blank line, then ONE sentence of your own saying why you stopped -- for example:\n\n{1}".format(
-        reason, ABANDON_MINIMUM
-    )
+def _addendum_first(handback_path):
+    """The first handback's path an addendum must name (same directory as
+    written in the marker), or None when handback_path is not an addendum."""
+    name = parse_handback_name(os.path.basename(handback_path or ""))
+    if name is None or name[1] is None:
+        return None
+    head = handback_path.replace("\\", "/").rsplit("/", 1)
+    first = "{0}.md".format(name[0])
+    return first if len(head) == 1 else "{0}/{1}".format(head[0], first)
+
+
+def _block(reason, handback_path=None):
+    first = _addendum_first(handback_path)
+    if first is None:
+        full = "{0}\n\nThe MINIMAL content that unblocks this: the Status line exactly, a blank line, then ONE sentence of your own saying why you stopped -- for example:\n\n{1}".format(
+            reason, ABANDON_MINIMUM
+        )
+    else:
+        # An addendum's abandon path keeps its link line, so the ingest
+        # accepts what the hook allowed (code review 01 finding 2).
+        minimum = ABANDON_MINIMUM.replace(
+            "Status: ABANDONED\n",
+            "Status: ABANDONED\nAddendum to: {0}\n".format(first), 1)
+        full = "{0}\n\nThe MINIMAL content that unblocks this addendum: the Status line exactly, the 'Addendum to:' line exactly, a blank line, then ONE sentence of your own saying why you stopped -- for example:\n\n{1}".format(
+            reason, minimum
+        )
     print(json.dumps({"decision": "block", "reason": full}))
     sys.exit(0)
 
@@ -295,17 +322,7 @@ def _terminal_failures(content, plan_name, session_number,
 
     # An addendum (<NN>-add<k>.md, extra work after the session already
     # reported) must name its finalized first handback <NN>.md.
-    name = parse_handback_name(os.path.basename(handback_path or ""))
-    if name is not None and name[1] is not None:
-        first_text = _read_text(os.path.join(
-            os.path.dirname(handback_path), "{0}.md".format(name[0])))
-        link_failures = addendum_link_failures(
-            content, handback_path, first_text)
-        if link_failures:
-            failures.append(
-                "Addendum link check failed: {0}. Put 'Addendum to: <path "
-                "of the first handback>' on the line after 'Status:'.".format(
-                    "; ".join(link_failures)))
+    failures.extend(_addendum_link_failures(content, handback_path))
 
     manifest = _load_manifest(_manifest_path_for(plan_name, session_number))
     if manifest is not None:
@@ -370,6 +387,23 @@ def _terminal_failures(content, plan_name, session_number,
     return failures
 
 
+def _addendum_link_failures(content, handback_path):
+    """The addendum link check as one block-ready failure (a list of zero
+    or one string); empty for a first handback <NN>.md."""
+    name = parse_handback_name(os.path.basename(handback_path or ""))
+    if name is None or name[1] is None:
+        return []
+    first_text = _read_text(os.path.join(
+        os.path.dirname(handback_path), "{0}.md".format(name[0])))
+    link_failures = addendum_link_failures(content, handback_path, first_text)
+    if not link_failures:
+        return []
+    return [
+        "Addendum link check failed: {0}. Put 'Addendum to: <path "
+        "of the first handback>' on the line after 'Status:'.".format(
+            "; ".join(link_failures))]
+
+
 def _read_text(path):
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -412,16 +446,14 @@ def main():
             "orchestrated session's handback is its whole durable output; "
             "write the file before stopping.".format(
                 handback_path, plan_name, session_number
-            )
-        )
+            ), handback_path)
         return
 
     content = _read_text(resolved_path)
     if content is None:
         _block(
             "Handback at {0} could not be read. Fix the file before "
-            "stopping.".format(handback_path)
-        )
+            "stopping.".format(handback_path), handback_path)
         return
 
     match = STATUS_RE.search(content)
@@ -431,8 +463,7 @@ def main():
             "first part of a handback is the header -- a 'Status:' line "
             "carrying one of {1}.".format(
                 handback_path, " / ".join(STATUS_VOCABULARY)
-            )
-        )
+            ), handback_path)
         return
 
     status = match.group(1)
@@ -441,8 +472,7 @@ def main():
             "Handback schema check failed: {0} carries 'Status: {1}', which "
             "is outside the closed vocabulary {2} (case-sensitive).".format(
                 handback_path, status, " / ".join(STATUS_VOCABULARY)
-            )
-        )
+            ), handback_path)
         return
 
     if status == "OPEN":
@@ -450,6 +480,21 @@ def main():
         # the marker so the terminal checks still run at the real close.
         _allow()
         return
+
+    if status == "ABANDONED":
+        # The abandon path skips every PARTIAL / COMPLETE check, but an
+        # addendum still needs its link line: the ingest checks it for every
+        # non-OPEN status (code review 01 finding 2).
+        link_failures = _addendum_link_failures(content, resolved_path)
+        if link_failures:
+            _block(
+                "Handback check failed: {0} is 'Status: ABANDONED', and an "
+                "addendum, even abandoned, must name its first handback or "
+                "the ingest refuses it:\n\n- {1}".format(
+                    handback_path, link_failures[0]),
+                handback_path,
+            )
+            return
 
     if status in SECTIONED_STATUSES:
         failures = _terminal_failures(content, plan_name, session_number,
@@ -463,7 +508,8 @@ def main():
                     handback_path,
                     status,
                     "\n".join("- {0}".format(f) for f in failures),
-                )
+                ),
+                handback_path,
             )
             return
 
