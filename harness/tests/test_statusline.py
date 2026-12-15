@@ -12,6 +12,9 @@ sample stdin JSON and fixture project trees (session markers under
    (a key-name drift would otherwise drop an item silently);
 2. bar colour bands -- green / yellow / red by fill (a wrong band hides a
    nearly full context);
+   context tokens -- used/total in the /context style (60K/200K, 300K/1M)
+   from total_input_tokens and context_window_size, the bar on the same
+   ratio, no percent text, and the part hidden when either is missing;
 3. missing fields -- the pre-first-reply shape (nulls, no effort) and an
    empty object still print a line (a crash blanks the line at start);
 4. malformed JSON / empty stdin -- a minimal line, never a traceback;
@@ -73,7 +76,8 @@ def full_input(project_dir, **overrides):
         "cost": {"total_cost_usd": 1.2345},
         "context_window": {
             "context_window_size": 200000,
-            "used_percentage": 30,
+            "total_input_tokens": 60000,
+            "used_percentage": 75,
             "current_usage": {
                 "input_tokens": 100,
                 "output_tokens": 20,
@@ -149,7 +153,7 @@ class StatuslineTest(unittest.TestCase):
     # -- 13. colours -------------------------------------------------------
 
     def test_empty_bar_cells_are_grey(self):
-        out = self.run_json(full_input(self.project))  # 30% -> 3 filled
+        out = self.run_json(full_input(self.project))  # 60K of 200K -> 3 filled
         self.assertIn(GREY + "░" * 7, out)
         self.assertIn(GREEN + "█" * 3, out)
 
@@ -246,7 +250,7 @@ class StatuslineTest(unittest.TestCase):
         line = lines[0]
         self.assertIn("Example 1", line)
         self.assertIn("high", line)
-        self.assertIn("30%", line)
+        self.assertIn("60K/200K", line)
         self.assertIn("cache 80%", line)  # 800 / (100 + 800 + 100)
         self.assertIn("$1.23", line)
 
@@ -261,9 +265,9 @@ class StatuslineTest(unittest.TestCase):
 
     def bar_colour(self, pct):
         data = full_input(self.project)
-        data["context_window"]["used_percentage"] = pct
+        data["context_window"]["total_input_tokens"] = pct * 2000  # of 200K
         out = self.run_json(data)
-        idx = out.index("{0}%".format(pct))
+        idx = out.index("{0}K/200K".format(pct * 2))
         prefix = out[:idx]
         found = [(prefix.rfind(c), c) for c in (GREEN, YELLOW, RED)]
         return max(found)[1]
@@ -289,7 +293,7 @@ class StatuslineTest(unittest.TestCase):
         )
         self.assertEqual(env_out.returncode, 0)
         self.assertNotIn("\033[", env_out.stdout)
-        self.assertIn("30%", env_out.stdout)
+        self.assertIn("60K/200K", env_out.stdout)
 
     # -- 3. missing fields -------------------------------------------------
 
@@ -298,7 +302,8 @@ class StatuslineTest(unittest.TestCase):
         del data["effort"]
         data["cost"] = {"total_cost_usd": 0}
         data["context_window"] = {
-            "context_window_size": 1000000,
+            "context_window_size": None,
+            "total_input_tokens": None,
             "current_usage": None,
             "used_percentage": None,
         }
@@ -309,6 +314,89 @@ class StatuslineTest(unittest.TestCase):
         self.assertIn("Example 1", lines[0])
         self.assertNotIn("%", lines[0])
         self.assertNotIn("cache", lines[0])
+        self.assertNotIn("/", lines[0])
+        self.assertNotIn("░", lines[0])
+
+    def test_live_pre_first_reply_shows_zero_of_window(self):
+        """The live 2.1.347 shape before the first reply: tokens 0 (not
+        null) and the size present -> an all-grey bar and 0/1M."""
+        data = full_input(self.project)
+        data["context_window"] = {
+            "total_input_tokens": 0,
+            "context_window_size": 1000000,
+            "current_usage": None,
+            "used_percentage": None,
+        }
+        out = self.run_json(data)
+        self.assertIn(GREY + "░" * 10, out)
+        self.assertIn("0/1M", self.lines(out)[0])
+
+    # -- 14. context tokens (E022, E025) -----------------------------------
+
+    def context_text(self, total, size, **extra):
+        data = full_input(self.project)
+        cw = {"current_usage": None, "used_percentage": 50}
+        if total is not None:
+            cw["total_input_tokens"] = total
+        if size is not None:
+            cw["context_window_size"] = size
+        cw.update(extra)
+        data["context_window"] = cw
+        out = self.run_json(data)
+        return out, self.lines(out)[0]
+
+    def test_fill_follows_tokens_not_used_percentage(self):
+        """used_percentage (auto-compact window) says 75; tokens say 30% of
+        the full window -- the bar must follow the tokens (E022)."""
+        out = self.run_json(full_input(self.project))
+        self.assertIn(GREEN + "█" * 3, out)
+        self.assertIn(GREY + "░" * 7, out)
+        self.assertNotIn(YELLOW + "█", out)
+        self.assertIn("60K/200K", self.lines(out)[0])
+
+    def test_one_million_window(self):
+        out, line = self.context_text(300000, 1000000)
+        self.assertIn("300K/1M", line)
+        self.assertIn(GREEN + "█" * 3, out)
+        self.assertIn(GREY + "░" * 7, out)
+        self.assertNotIn("1000K", line)
+
+    def test_missing_window_size_hides_context(self):
+        out, line = self.context_text(60000, None)
+        self.assertNotIn("/", line)
+        self.assertNotIn("░", line)
+        self.assertNotIn("█", line)
+        self.assertIn("$1.23", line)  # rest of the line still prints
+
+    def test_missing_tokens_hides_context(self):
+        out, line = self.context_text(None, 200000)
+        self.assertNotIn("/", line)
+        self.assertNotIn("░", line)
+        self.assertIn("Example 1", line)
+
+    def test_zero_or_wrong_type_window_hides_context(self):
+        for size in (0, -5, "200000", True):
+            out, line = self.context_text(60000, size)
+            self.assertNotIn("/", line, size)
+            self.assertNotIn("░", line, size)
+
+    def test_no_percent_sign_in_context_part(self):
+        out = self.run_json(full_input(self.project))
+        line = self.lines(out)[0]
+        context = line.split(" | ")[1]
+        self.assertIn("60K/200K", context)
+        self.assertNotIn("%", context)
+
+    def test_token_rounding_edges(self):
+        self.assertIn("850/200K", self.context_text(850, 200000)[1])
+        self.assertIn("1M/1M", self.context_text(999600, 1000000)[1])
+        self.assertIn("1.2M/2M", self.context_text(1250000, 2000000)[1])
+        self.assertIn("101K/200K", self.context_text(101400, 200000)[1])
+
+    def test_used_above_window_fills_bar_and_keeps_numbers(self):
+        out, line = self.context_text(250000, 200000)
+        self.assertIn("250K/200K", line)
+        self.assertIn(RED + "█" * 10, out)
 
     def test_empty_object(self):
         out = self.run_json({})
