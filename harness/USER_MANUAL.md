@@ -570,7 +570,8 @@ session writes one marker or the other, never both. The third Stop hook,
 Row one: model and effort, a context-fill bar with the tokens in context against the
 model's full window in the /context style (`38K/1M`, `101K/200K`; both numbers come
 from Claude Code, the bar fills by the same ratio, and the part is left out until both
-are known), coloured green below 60% of the window, yellow to 84%, red from 85%; the share of the prompt served from cache, session cost, and the git branch
+are known). Its colour warns of auto-compact: green until 60% of the way to the
+auto-compact point, yellow to 84%, red from 85%; the share of the prompt served from cache, session cost, and the git branch
 with `*` when there are uncommitted changes (new files included, gitignored files
 never). Row two appears only while a plan is in play: `plan <name> . sNN <status>`,
 plus `handback waiting` when a dispatched session's handback is finished (PARTIAL,
