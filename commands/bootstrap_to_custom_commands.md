@@ -103,12 +103,17 @@ Report created / entries-appended / already-present.
 ### Step 6 -- settings.json (permissions + hook registration)
 
 Target file: `.claude/settings.json`. Substitute the Step 1 detected interpreter for
-BOTH `python3` occurrences in each hook command below (the `command -v` guard and the
-`exec`) so registered hooks always invoke an interpreter that exists on this machine.
+BOTH `python3` occurrences in each hook command below and in the `statusLine` command
+(the `command -v` guard and the `exec`) so registered hooks and the status line always
+invoke an interpreter that exists on this machine.
 
 - If it does NOT exist, create it with this content (shown with the `python3` default):
   ```json
   {
+    "statusLine": {
+      "type": "command",
+      "command": "D=\"${CLAUDE_PROJECT_DIR:-.}\"; command -v python3 >/dev/null 2>&1 && exec python3 \"$D/.claude/hooks/statusline.py\" || exit 0"
+    },
     "permissions": {
       "allow": [
         "Bash(git push origin --delete:*)"
@@ -149,7 +154,8 @@ BOTH `python3` occurrences in each hook command below (the `command -v` guard an
 - The third `Stop` registration exists because `enforce_grill_handback.py` enforces
   the orchestrated grilling session's handback (`commands/orchestrated_grill.md`,
   `harness/templates/grill_handback_schema.md`); unregistered, that hook is inert.
-- If it DOES exist, parse it as JSON and MERGE idempotently: add the seven hook
+- If it DOES exist, parse it as JSON and MERGE idempotently: apply the status line
+  rule below; add the seven hook
   registrations only if an equivalent entry is not already present (in particular,
   a re-run on a settings.json written before the `UserPromptSubmit`, the
   `enforce_grill_handback.py` `Stop` or the `protect_secrets.py` `PreToolUse` entry
@@ -160,6 +166,25 @@ BOTH `python3` occurrences in each hook command below (the `command -v` guard an
   user-added entry (`skillOverrides`, extra allow/deny rules, etc.) untouched. Do
   not rewrite an existing hook command's interpreter -- an already-wired project
   keeps its wiring.
+- **The status line** (`statusLine`, `hooks/statusline.py`): one or two rows under the
+  prompt -- model and effort, a green / yellow / red context-fill bar, cache-hit share,
+  session cost, git branch with `*` for uncommitted changes, and, while a plan is
+  active, the plan name, session number and status plus a "handback waiting" flag
+  (detection rules in the script's docstring). It reads only the JSON Claude Code
+  pipes in and local files, never the network, and on any error prints a minimal
+  line, never a traceback. A user's own status line always wins:
+  - If a `statusLine` key already exists in `.claude/settings.json`,
+    `.claude/settings.local.json` or the user's `~/.claude/settings.json`, and its
+    `command` does NOT run `.claude/hooks/statusline.py`, leave every file's
+    `statusLine` untouched and report "existing status line kept". (A project-level
+    `statusLine` would hide the user's machine-wide one, so a user-level one counts
+    too.)
+  - Else, if the `statusLine` in `.claude/settings.json` runs
+    `.claude/hooks/statusline.py`, it is the harness's own: replace it with the
+    current form above (detected interpreter substituted) and report "status line
+    refreshed".
+  - Otherwise add it and report "status line added".
+  Never write `statusLine` into `settings.local.json` or `~/.claude/settings.json`.
 - The `.env` deny rules are load-bearing security invariants -- they must end up
   present.
 - The `git push origin --delete` allow rule exists so the orchestrated per-work-unit
@@ -170,7 +195,8 @@ BOTH `python3` occurrences in each hook command below (the `command -v` guard an
   deletes the protected branch (`--delete main`, `-d`, `:main`, `refs/heads/main`),
   so the allowlist can never open a path to deleting main.
 - Report: created-fresh (naming the interpreter written) / merged (list what was
-  added) / already-complete.
+  added) / already-complete -- plus the status line result (added / refreshed /
+  existing status line kept).
 
 ### Step 7 -- Completion report
 
@@ -179,7 +205,8 @@ Report a summary:
 - Detected interpreter (or "none found -- hooks inert until python is installed").
 - preferences.md: created-from-template, or "existing preferences.md detected -- kept".
 - CLAUDE.md: created-from-skeleton or skipped (already existed).
-- Directories created; .gitignore result; settings.json result.
+- Directories created; .gitignore result; settings.json result (including the status
+  line: added / refreshed / existing status line kept).
 - Next step: "Run /on_board for the guided setup (preferences elicitation, CLAUDE.md
   assist, tour, self-check) -- or, if you have already onboarded, fill in CLAUDE.md
   and .claude/preferences.md, then run /orchestrator <plan_name> to start your first

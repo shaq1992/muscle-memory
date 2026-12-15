@@ -106,6 +106,13 @@ project -- no /on_board needed):
 - **Zip tier:** re-extract a newer zip over `.claude/`, then re-run
   `/bootstrap_to_custom_commands`.
 
+**Upgrading to 8.0 (status line).** 8.0 ships a status line,
+`.claude/hooks/statusline.py`. The re-run of `/bootstrap_to_custom_commands` above is
+the whole upgrade step: it adds `statusLine` to `.claude/settings.json`, unless you
+already have a status line (in that file, in `.claude/settings.local.json`, or in
+`~/.claude/settings.json`), which it keeps and reports as "existing status line kept".
+Without the re-run nothing changes: the script sits unused.
+
 ## What the zip contains vs. must NOT contain
 
 **IN the zip:** the four portable trees under `.claude/` (`harness/`, `commands/`,
