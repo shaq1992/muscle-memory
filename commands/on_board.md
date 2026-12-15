@@ -184,6 +184,12 @@ A short (~15 line) tour, novice-appropriate:
   ends in a PR you merge, and yields a stakeholder-readable spec.
 - **The quick lane:** `/grill_and_implement <slug> <task>` on its own, for tasks too
   small for a plan; it opens its own PR.
+- **The status line:** the row(s) under the prompt are the harness's
+  (`.claude/hooks/statusline.py`): model and effort, a green / yellow / red
+  context-fill bar, cache share, session cost, branch with `*` for uncommitted
+  changes, and while a plan runs its name, session number and status, with
+  "handback waiting" when a finished session's handback is ready to ingest. If you
+  already had your own status line, bootstrap kept it (Step 3 says which).
 - **Where to read more:** README.md (pitch + install paths) -> harness/INSTALL.md
   (install detail) -> harness/USER_MANUAL.md (deep reference).
 
@@ -196,6 +202,7 @@ A short (~15 line) tour, novice-appropriate:
    (do not re-print the full warning).
 2. Read `.claude/VERSION` and close with the install report:
    "harness v<VERSION> installed" -- plus the tier (clone/zip), the interpreter
-   wired into the hooks, preferences.md state (elicited / kept / placeholders),
+   wired into the hooks, the status line (added / refreshed / existing status line
+   kept, from bootstrap's report), preferences.md state (elicited / kept / placeholders),
    CLAUDE.md state, and the suggested first step: run `/orchestrator <plan_name>`
    when ready to start your first piece of work.

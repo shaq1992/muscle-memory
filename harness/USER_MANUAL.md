@@ -34,7 +34,8 @@ self-improver flow (or upstream releases):
   hooks/          -- deterministic hooks: git_guardrails.py, enforce_phase_closing.py,
                      enforce_handback.py, enforce_grill_handback.py,
                      arm_handback_marker.py, enforce_orchestrator_isolation.py,
-                     protect_secrets.py
+                     protect_secrets.py; plus statusline.py, the status line
+                     command (not a hook, but run by Claude Code the same way)
   harness/        -- read-only-in-daily-use machinery
     USER_MANUAL.md         -- this file
     INSTALL.md             -- recipient install guide (clone or zip, then /on_board)
@@ -73,8 +74,9 @@ self-improver jurisdiction:
                      git push origin --delete, so autonomous work-unit branch
                      cleanup completes without a permission prompt --
                      git_guardrails.py still blocks deleting the protected
-                     branch) + hook registration, written with the interpreter
-                     detected on YOUR machine
+                     branch) + hook registration + the status line, written
+                     with the interpreter detected on YOUR machine (a status
+                     line you already had is kept, never replaced)
 CLAUDE.md         -- per-turn protective skeleton (project root; generated from the
                      skeleton template, then filled by the user)
 docs/             -- prds/, multi_phase_plans/, prompts/, learnings/, quick/,
@@ -560,6 +562,29 @@ mutually exclusive by construction because they read different marker files
 session writes one marker or the other, never both. The third Stop hook,
 `enforce_grill_handback.py`, serves orchestrated GRILLING sessions on its own marker
 (`grill_handback_<session_id>_session.json`) and is exclusive with both in the same way.
+
+## Status line
+
+`.claude/hooks/statusline.py` is the harness's status line, wired by
+`/bootstrap_to_custom_commands` Step 6 as `statusLine` in `.claude/settings.json`.
+Row one: model and effort, a context-fill bar (green below 60%, yellow to 84%, red
+from 85%), the share of the prompt served from cache, session cost, and the git branch
+with `*` when there are uncommitted changes (new files included, gitignored files
+never). Row two appears only while a plan is in play: `plan <name> . sNN <status>`,
+plus `handback waiting` when a dispatched session's handback is finished (PARTIAL,
+ABANDONED or COMPLETE) but not yet ingested. Which plan: a dispatched session shows
+its own plan and number (from its handback marker), an orchestrator window its own
+plan (from its orchestrator marker); any other window shows the one ACTIVE plan, or
+`N plans active` with the plans that have a handback waiting. Finished plans never
+show. Everything it shows comes from the JSON Claude Code pipes in and from local
+files; it makes no network call, caps its one git call at a second, honours
+`NO_COLOR`, and on any error prints a minimal line instead of a traceback.
+
+Bootstrap never replaces a status line you set yourself -- in the project's
+`settings.json` or `settings.local.json`, or machine-wide in `~/.claude/settings.json`
+-- and on a re-run refreshes only the one pointing at `.claude/hooks/statusline.py`.
+To try it in a project where you kept your own, point `statusLine.command` at the
+script yourself.
 
 ## Glossaries
 
