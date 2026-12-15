@@ -213,6 +213,19 @@ mean sequencing is handed to the machine. The orchestrator may propose what
 looks like the strongest next session, and should when asked; the user decides
 whether it happens.
 
+**Loop proposals for a repeated check.** When the user asks for the same check
+more than once (for example, whether a deployed environment shows version X
+yet), propose a self-paced `/loop` instead of waiting to be asked again. The
+proposal names (a) the check, (b) the stop condition and (c) a time or pass
+cap, all written into the loop's prompt -- `/loop` itself carries no stop
+condition or cap, and only a self-paced loop (no interval) can end itself --
+and tells the user that Esc on an empty prompt cancels it. Example: "check
+every few minutes whether the deployed environment shows version X; stop when
+it does or after 2 hours". Start it only on the user's yes: this is a proposal
+under this step, never a dispatch or background work of the orchestrator's
+own. Step 9's no-polling rule still governs handbacks -- a loop never watches
+for one.
+
 ## Step 7 -- DISPATCH
 
 Runs only on the user's instruction (Step 6), and only after the tree broker in
