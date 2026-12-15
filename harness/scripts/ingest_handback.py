@@ -42,6 +42,17 @@ orchestrator. It:
      discipline) and reports ## Established row count and byte size against
      the GC threshold (80 rows OR 45 KB -- either bound trips).
 
+ADDENDUM HANDBACKS. A handback named <NN>-add<k>.md (extra work the user
+asked for after the session already reported; shape owned by
+harness/templates/handback_schema.md "Addendum handbacks") is ingested on
+its own, exactly like <NN>.md, except that: its header must carry
+"Addendum to: <path>" naming <NN>.md in the same directory, and that first
+handback must exist with a terminal Status -- only its Status line is
+read, never its sections, so a second ingest never re-reads or re-applies
+the first (FAIL addendum: ... otherwise); ## Dispatched is never touched
+(the first handback already settled the row); an OPEN addendum ingests
+nothing. Any other filename fails ("FAIL args").
+
 Fail-closed: on a malformed handback, or a Delta row it cannot apply
 unambiguously, it prints "FAIL <check>: <detail>" lines and exits 1 WITHOUT
 writing anything -- the state write is atomic (tempfile + os.replace) and
@@ -65,11 +76,13 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from handback_validation import (  # noqa: E402
     Delta,
+    addendum_link_failures,
     cells,
     first_cell,
     is_header_row,
     is_separator_row,
     parse_delta,
+    parse_handback_name,
     parse_observations,
     parse_scope_changes,
     ID_FIND_RE,
@@ -331,11 +344,13 @@ def main(argv=None):
             "FAIL args: state filename is not <plan>_state.md: {0}".format(
                 os.path.basename(args.state))
         )
-    session = os.path.splitext(os.path.basename(args.handback))[0]
-    if not re.match(r"^\d{2,}$", session):
+    parsed_name = parse_handback_name(os.path.basename(args.handback))
+    session, addendum = (parsed_name if parsed_name is not None
+                         else (None, None))
+    if parsed_name is None:
         failures.append(
-            "FAIL args: handback filename is not <NN>.md: {0}".format(
-                os.path.basename(args.handback))
+            "FAIL args: handback filename is not <NN>.md or "
+            "<NN>-add<k>.md: {0}".format(os.path.basename(args.handback))
         )
 
     try:
@@ -371,11 +386,30 @@ def main(argv=None):
             print(line)
         return 1
 
+    if status == "OPEN" and addendum is not None:
+        print("OK: addendum {0} is still OPEN -- extra work not finished; "
+              "nothing ingested.".format(args.handback))
+        return 0
     if status == "OPEN":
         print("OK: handback {0} is still OPEN -- a stub never advanced; "
               "nothing ingested. An OPEN stub on a returned session is "
               "positive evidence the session died.".format(args.handback))
         return 0
+
+    if addendum is not None:
+        # The link check reads ONLY the first handback's Status line; its
+        # sections were ingested once and are never read again (E030).
+        first_path = os.path.join(
+            os.path.dirname(os.path.abspath(args.handback)),
+            "{0}.md".format(session))
+        try:
+            with open(first_path, "r", encoding="utf-8") as f:
+                first_text = f.read()
+        except OSError:
+            first_text = None
+        for problem in addendum_link_failures(hb_text, args.handback,
+                                              first_text):
+            failures.append("FAIL addendum: {0}".format(problem))
 
     delta_bounds = section_bounds(hb_lines, DELTA_HEADING)
     obs_bounds = section_bounds(hb_lines, OBSERVATIONS_HEADING)
@@ -414,7 +448,10 @@ def main(argv=None):
         state_lines, applied = apply_established(
             state_lines, delta, failures, flags, warnings)
     dispatched_note = ""
-    if not failures:
+    if addendum is not None:
+        dispatched_note = ("untouched (addendum {0}; the first handback "
+                           "already settled the row)".format(addendum))
+    elif not failures:
         state_lines, dispatched_note = update_dispatched(
             state_lines, session, status, date, warnings)
 
@@ -468,8 +505,10 @@ def main(argv=None):
         for quote, overrides, effect in scope_changes:
             print('  - "{0}" | overrides: {1} | {2}'.format(
                 quote, overrides, effect))
-    print("OK{0}: ingested {1} (Status: {2})".format(
-        mode, args.handback, status))
+    print("OK{0}: ingested {1} (Status: {2}{3})".format(
+        mode, args.handback, status,
+        "" if addendum is None else "; addendum {0} to {1}.md".format(
+            addendum, session)))
     print("Added: {0}".format(
         ", ".join(applied["added"]) or "none"))
     print("Changed: {0}".format(", ".join(applied["changed"]) or "none"))

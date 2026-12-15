@@ -304,7 +304,17 @@ Schemas: `harness/templates/state_schema.md` (state) and
    `/grill_and_implement`: it holds no tree, grills with no question cap until you say
    "stop asking questions", then writes the requirements doc at the block's
    `Requirements doc:` path and a lean handback, which the orchestrator ingests by hand.
-4. **You tell the orchestrator the session came back.** Ingest is mechanical: the
+4. **The orchestrator hears the session came back** -- from you, or from the session
+   itself. When the dispatch named the orchestrator's session (its `Orchestrator
+   session:` field), a finished session whose handback is `COMPLETE` and passes its
+   checks asks you whether anything more is wanted, then sends the orchestrator one
+   line (plan, session number, handback path, status). The orchestrator re-runs the
+   checks itself, ingests on a pass, and tells you what is missing on a fail; the
+   message is never your approval, so the next dispatch still waits for your word. If
+   the orchestrator is closed or the send fails, the session says so and you tell the
+   orchestrator yourself, as before. Extra work you ask for after that message goes in
+   a small addendum handback (`<NN>-add1.md`), ingested on its own (owner:
+   `harness/templates/handback_schema.md`). Ingest is mechanical: the
    handback's `## Delta` rows arrive pre-formatted in the state file's own table shape,
    and the ingest script (`harness/scripts/ingest_handback.py`, the orchestrator's pen)
    applies them verbatim -- nobody re-authors a row, and the orchestrator reads only the

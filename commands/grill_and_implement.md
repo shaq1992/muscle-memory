@@ -28,7 +28,10 @@ that happens to exist, not the user saying the work belongs to a plan.
   `/orchestrator` and carries five bolded fields, spelled exactly `State file:`,
   `Handback:`, `Branch:`, `Accumulation branch:` and `Rows this session must obey:`.
   `Accumulation branch:` is optional when READING: a prompt assembled before it existed
-  omits it, and its absence means `integration/<plan_name>`. Those fields are the
+  omits it, and its absence means `integration/<plan_name>`. A sixth bolded field,
+  `Orchestrator session:`, is optional: when present it names the orchestrator's
+  session, which this session messages at close (Step 5, "Tell the orchestrator");
+  absent, the close is today's manual hand-off. Those fields are the
   session's parameters; read them, do not re-derive them. A prompt assembled by
   `harness/scripts/assemble_dispatch.py` also carries its own `/grill_and_implement`
   line directly under its first H1 title (inserted by the assembler by default, ahead of
@@ -74,6 +77,8 @@ name. If the invocation also supplies a slug token, it names only the brief; abs
 derive the brief slug from the plan name and session number and normalize it the same
 way. The accumulation branch is EXACTLY the text on the `Accumulation branch:` field's own
 line (same bare-value convention); absent that field, it is `integration/<plan_name>`.
+The orchestrator's address is EXACTLY the text on the `Orchestrator session:` field's
+own line, when the field is present.
 
 ## Step 0a -- Open the handback (ORCHESTRATED ONLY)
 
@@ -404,3 +409,65 @@ double every entry.
 The handback REPLACES the phased-plan lane's end-of-phase apparatus entirely: NO phase-closing
 marker, NO per-phase learnings file, NO ledger merge and no `Last merged` stamp. It is the
 session's whole durable output.
+
+**More work asked before the report (ORCHESTRATED ONLY).** When the user asks for more
+after the handback went terminal but BEFORE the orchestrator was told (no message sent,
+no manual hand-off yet), just keep working in the same handback: record the ask in
+`## Scope changes` (Step 0b), set `Status:` back to `OPEN`, re-write the handback marker
+exactly as Step 0a item 2 (the Stop hook removed it when the terminal handback passed),
+do the work -- a new branch cut per "Extra work after the close" in
+`harness/procedures/git_strategy.md` -- and finalize again. The orchestrator never sees
+the early terminal handback as finished.
+
+### Tell the orchestrator (ORCHESTRATED ONLY, when the block names `Orchestrator session:`)
+
+Without that field, skip this: the user tells the orchestrator, as today. With it, the
+session sends ONE short message, and only when all of these hold (lock (a)):
+
+1. **The handback is `COMPLETE`** and the brief's done list is met: work merged into the
+   accumulation branch, and nothing is waiting on the user -- no onward PR still to
+   merge, no deployment still to confirm. `PARTIAL` and `ABANDONED` never send; they
+   keep the manual hand-off.
+2. **The validator passes**, run by the session itself, both printing `OK`:
+   `python3 .claude/hooks/enforce_handback.py --check-receipt <handback path>` and
+   `python3 .claude/harness/scripts/ingest_handback.py --check --state <state file> <handback path>`
+   (`--check` writes nothing). On a FAIL, fix the handback and run both again.
+3. **The user was asked first.** Ask through AskUserQuestion whether anything more is
+   wanted before the orchestrator is told -- "Nothing more, tell the orchestrator"
+   (recommended) or "More work". Send only after the answer. On more work, follow "More
+   work asked before the report" above, then come back to item 1.
+
+Then send with SendMessage, `to` = the field's value, and a one-line message:
+
+```
+Handback ready: plan <plan_name>, session <NN>, <handback path>, Status COMPLETE
+```
+
+Nothing else goes in it -- no summary, no request: the orchestrator reads the handback
+itself, and a message from a session is never the user's approval of anything. If the
+send fails (the tool says the name is not reachable -- the orchestrator session is closed
+or was renamed) or a delivery notice says the message was held or refused, tell the user
+so in one line and fall back to the manual hand-off: the user tells the orchestrator the
+session came back. Never retry in a loop and never message any other session.
+
+**After the send, the handback is frozen.** It is never edited again, whatever happens
+next: the orchestrator may already have ingested it.
+
+### Extra work after the report: the addendum handback (ORCHESTRATED ONLY)
+
+When the user asks for more after the session reported (message sent, or the user says
+the orchestrator was already told), the new work goes in an ADDENDUM handback, never into
+the first one. Shape and checks are owned by `harness/templates/handback_schema.md`
+("Addendum handbacks"); in short:
+
+1. Path: beside the first, `<NN>-add<k>.md`, `k` the next unused number from 1.
+2. Write it as a stub at once: `Status: OPEN`, then `Addendum to: <first handback path>`,
+   then the read receipt copied verbatim from the first handback, then `## Scope changes`
+   holding the user's ask (Step 0b shape).
+3. Re-write the handback marker as Step 0a item 2, with `handback_path` set to the
+   addendum's path (same session id, plan and number), so the Stop hook checks it.
+4. Do the work (branch per "Extra work after the close" in
+   `harness/procedures/git_strategy.md`), then finalize the addendum like a handback,
+   its `## Delta` carrying ONLY the new rows.
+5. Tell the orchestrator exactly as above, with the addendum's path in the message. The
+   orchestrator ingests the addendum on its own and never re-reads the first handback.

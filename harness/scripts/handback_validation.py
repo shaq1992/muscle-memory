@@ -279,6 +279,63 @@ def parse_scope_changes(body_lines, failures):
     return out
 
 
+# Addendum handbacks (scope item 4; shape owned by handback_schema.md
+# "Addendum handbacks"): extra work asked after a session already reported
+# goes in <NN>-add<k>.md beside the first handback <NN>.md, and carries an
+# "Addendum to: <path of <NN>.md>" line in its header.
+HANDBACK_NAME_RE = re.compile(r"^(\d{2,})(?:-add([1-9]\d*))?\.md$")
+ADDENDUM_LINK_RE = re.compile(r"^Addendum to:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
+FIRST_STATUS_RE = re.compile(r"^Status:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
+TERMINAL_STATUSES = ("PARTIAL", "ABANDONED", "COMPLETE")
+
+
+def parse_handback_name(filename):
+    """(session, addendum_k) for '<NN>.md' -> ('NN', None) or
+    '<NN>-add<k>.md' -> ('NN', k); None for any other name."""
+    m = HANDBACK_NAME_RE.match(filename)
+    if m is None:
+        return None
+    return m.group(1), (int(m.group(2)) if m.group(2) else None)
+
+
+def addendum_link_failures(content, addendum_path, first_text):
+    """Failures of an addendum's link to its first handback, as plain
+    sentences (the caller prefixes them).
+
+    content: the addendum's text. addendum_path: its path (only the
+    directory and the session number are used). first_text: the text of
+    <NN>.md in the same directory, or None when it cannot be read. Only the
+    first handback's Status line is looked at -- never its sections."""
+    failures = []
+    name = parse_handback_name(addendum_path.replace("\\", "/").rsplit("/", 1)[-1])
+    if name is None or name[1] is None:
+        return ["{0} is not an <NN>-add<k>.md addendum".format(addendum_path)]
+    first_name = "{0}.md".format(name[0])
+    m = ADDENDUM_LINK_RE.search(content)
+    if m is None:
+        failures.append(
+            "no 'Addendum to:' line -- an addendum names its first handback "
+            "in its header, e.g. 'Addendum to: docs/orchestration/<plan>/"
+            "handbacks/{0}'".format(first_name))
+    elif m.group(1).replace("\\", "/").rsplit("/", 1)[-1] != first_name:
+        failures.append(
+            "'Addendum to: {0}' must name this session's first handback, "
+            "{1}".format(m.group(1), first_name))
+    if first_text is None:
+        failures.append(
+            "the first handback {0} is missing beside the addendum".format(
+                first_name))
+    else:
+        s = FIRST_STATUS_RE.search(first_text)
+        status = s.group(1) if s else None
+        if status not in TERMINAL_STATUSES:
+            failures.append(
+                "the first handback {0} is {1}, not finalized -- while it is "
+                "still OPEN, extra work goes into it, not into an "
+                "addendum".format(first_name, status or "without a Status"))
+    return failures
+
+
 def check_state_structure(lines):
     """Structure-check an orchestration state file, PURELY.
 

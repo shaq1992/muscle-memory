@@ -72,6 +72,13 @@ Checks, in order:
        c. the "## Scope changes" line shape, the "## Delta" marker-block
           grammar and the "## Structural observations" line shape parse,
           with the SAME shared parsers the ingest runs.
+       d. ADDENDUM LINK: when the marker's handback_path is an addendum,
+          <NN>-add<k>.md (extra work after the session already reported;
+          the session re-points its marker there), its header must carry
+          "Addendum to:" naming <NN>.md, which must exist beside it with a
+          terminal Status (shared check: addendum_link_failures in
+          harness/scripts/handback_validation.py). Its receipt is the first
+          handback's, verified against the same <NN>.json manifest.
      A pass removes the marker.
 Every block message prints the abandon path's minimal content in full -- the
 Status line exactly, a blank line, then ONE sentence of the session's own
@@ -84,7 +91,8 @@ THE MANUAL MODE. `python3 hooks/enforce_handback.py --check-receipt
 <handback_path> [--manifest <manifest_path>]` runs check 5a's verification
 logic standalone -- same code, no Stop event, no marker. Absent --manifest
 the path is derived from the standard layout
-(.../<plan>/handbacks/<NN>.md -> .../<plan>/dispatches/<NN>.json). Unlike
+(.../<plan>/handbacks/<NN>.md, or an addendum <NN>-add<k>.md, ->
+.../<plan>/dispatches/<NN>.json). Unlike
 the hook path, a missing manifest FAILS here (exit 1): the manual caller is
 the orchestrator, the manifest's owner, for whom its absence is a real
 defect. Prints "OK: ..." exit 0, or "FAIL <check>: ..." lines exit 1.
@@ -130,6 +138,8 @@ SESSION_ID_UNSAFE_RE = re.compile(r"[^A-Za-z0-9_-]")
 sys.path.insert(0, os.path.join(CLAUDE_DIR, "harness", "scripts"))
 from handback_validation import (  # noqa: E402
     SCOPE_HEADING,
+    addendum_link_failures,
+    parse_handback_name,
     parse_delta,
     parse_observations,
     parse_scope_changes,
@@ -278,9 +288,24 @@ def _verify_receipt(content, manifest):
     return failures
 
 
-def _terminal_failures(content, plan_name, session_number):
+def _terminal_failures(content, plan_name, session_number,
+                       handback_path=None):
     """Every PARTIAL / COMPLETE failure, in check order; empty means pass."""
     failures = []
+
+    # An addendum (<NN>-add<k>.md, extra work after the session already
+    # reported) must name its finalized first handback <NN>.md.
+    name = parse_handback_name(os.path.basename(handback_path or ""))
+    if name is not None and name[1] is not None:
+        first_text = _read_text(os.path.join(
+            os.path.dirname(handback_path), "{0}.md".format(name[0])))
+        link_failures = addendum_link_failures(
+            content, handback_path, first_text)
+        if link_failures:
+            failures.append(
+                "Addendum link check failed: {0}. Put 'Addendum to: <path "
+                "of the first handback>' on the line after 'Status:'.".format(
+                    "; ".join(link_failures)))
 
     manifest = _load_manifest(_manifest_path_for(plan_name, session_number))
     if manifest is not None:
@@ -427,7 +452,8 @@ def main():
         return
 
     if status in SECTIONED_STATUSES:
-        failures = _terminal_failures(content, plan_name, session_number)
+        failures = _terminal_failures(content, plan_name, session_number,
+                                      resolved_path)
         if failures:
             _block(
                 "Handback check failed: {0} is 'Status: {1}', and a handback "
@@ -446,12 +472,14 @@ def main():
 
 
 def _derive_manifest_from_handback(handback_path):
-    """.../<plan>/handbacks/<NN>.md -> .../<plan>/dispatches/<NN>.json."""
+    """.../<plan>/handbacks/<NN>.md (or an addendum <NN>-add<k>.md, which
+    shares its session's dispatch) -> .../<plan>/dispatches/<NN>.json."""
     directory, filename = os.path.split(handback_path)
     parent, leaf = os.path.split(directory)
-    if leaf != "handbacks" or not filename.endswith(".md"):
+    name = parse_handback_name(filename)
+    if leaf != "handbacks" or name is None:
         return None
-    return os.path.join(parent, "dispatches", filename[:-3] + ".json")
+    return os.path.join(parent, "dispatches", name[0] + ".json")
 
 
 def check_receipt_cli(argv):

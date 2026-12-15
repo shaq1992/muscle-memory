@@ -165,8 +165,9 @@ A short (~15 line) tour, novice-appropriate:
   session and paste it into `/grill_and_implement` -- or into `/orchestrated_grill` if
   it is a requirements-grilling dispatch (its `## Orchestration` block carries a
   `Requirements doc:` field; its first line under the title is `/orchestrated_grill`)
-  -> the session does the work and writes a handback -> back in the orchestrator, it
-  ingests the handback and proposes the next session -> repeat. Implementation
+  -> the session does the work and writes a handback -> back in the orchestrator
+  (told by you, or by the session's own one-line message when the dispatch named the
+  orchestrator's session), it ingests the handback and proposes the next session -> repeat. Implementation
   sessions merge into the plan's accumulation branch (`integration/<plan_name>` by
   default) and open no PR of their own onto it (only an onward PR the prompt or a
   handed row directs, e.g. onto a deploy branch, which you merge in that session with

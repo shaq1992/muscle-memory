@@ -5,7 +5,7 @@ Usage: python3 .claude/harness/scripts/assemble_dispatch.py
            --session <NN> --branch <branch> --rows E001,E002,... --out <prompt_path>
            [--accumulation-branch <branch>] [--command <name>|none]
            [--requirements-doc <path>] [--repo-root <dir>]
-           [--new-path <path> ...]
+           [--new-path <path> ...] [--orchestrator-session <name>]
 
 Run from the PROJECT ROOT with project-relative paths: the --state value is
 echoed VERBATIM into the prompt's "State file:" field, and the reading
@@ -114,6 +114,24 @@ spelling or shape must update all four files in lockstep. The default lane
 and --command none are byte-identical to their behaviour before this lane
 existed (prompt and manifest).
 
+ORCHESTRATOR SESSION (--orchestrator-session <name>, optional). The name
+other sessions on this machine use to message the orchestrator (its
+/rename name, as the "This session is <name>" line of ListAgents shows
+it). When given, the block gains one bare-value field, placed after the
+"- **Accumulation branch:**" line (and after "- **Requirements doc:**" in
+the grill lane) and before "- **Rows this session must obey:**":
+
+    - **Orchestrator session:** <name>
+
+commands/grill_and_implement.md reads it to send the one "handback ready"
+message at close (scope item 4). The value must be non-empty, carry no
+leading or trailing whitespace and no line break, and be at most 300
+characters (SendMessage's address limit). The manifest is unchanged. When
+the flag is absent, prompt and manifest are byte-identical to their shape
+before the field existed. SHARED CONTRACT: the field name and its
+bare-value shape are OWNED by commands/orchestrator.md Step 7 and read by
+commands/grill_and_implement.md; change all three in lockstep.
+
 The --accumulation-branch value must be non-empty, contain no whitespace
 and no "..", and must not start with "-" or end with "/" or ".lock".
 
@@ -165,6 +183,7 @@ DEFAULT_COMMAND = "grill_and_implement"
 COMMAND_NONE = "none"
 GRILL_COMMAND = "orchestrated_grill"
 COMMAND_NAME_RE = re.compile(r"^[a-z_]+$")
+ORCHESTRATOR_SESSION_MAX = 300  # SendMessage's address length limit.
 # A slash-command invocation line: "/<name>" alone, or followed by
 # whitespace-separated arguments. Group 1 is the command name.
 INVOCATION_RE = re.compile(r"^/([a-z_]+)(?:\s+\S.*)?\s*$")
@@ -456,19 +475,38 @@ def with_invocation_line(body_text, command, failures):
     return text
 
 
+def orchestrator_session_problems(value):
+    """Reasons the --orchestrator-session value is unusable ([] if valid)."""
+    if not value.strip():
+        return ["is empty"]
+    problems = []
+    if value != value.strip():
+        problems.append("has leading or trailing whitespace")
+    if "\n" in value or "\r" in value:
+        problems.append("contains a line break")
+    if len(value) > ORCHESTRATOR_SESSION_MAX:
+        problems.append("is longer than {0} characters".format(
+            ORCHESTRATOR_SESSION_MAX))
+    return problems
+
+
 def default_requirements_doc(plan, session):
     """The grill lane's requirements-doc path when none is given."""
     return "docs/orchestration/{0}/requirements/{1}.md".format(plan, session)
 
 
 def orchestration_block(state_path, plan, session, branch, row_lines,
-                        accumulation_branch=None, requirements_doc=None):
+                        accumulation_branch=None, requirements_doc=None,
+                        orchestrator_session=None):
     """The fixed ## Orchestration block per orchestrator.md Step 7.
 
     accumulation_branch None -> integration/<plan> (the default).
     requirements_doc None -> no Requirements doc field (every lane but
     orchestrated_grill); otherwise its bare-value line is emitted after the
-    Accumulation branch field and before Rows."""
+    Accumulation branch field and before Rows.
+    orchestrator_session None -> no Orchestrator session field (the shape
+    before the field existed); otherwise its bare-value line is emitted
+    just before Rows."""
     if accumulation_branch is None:
         accumulation_branch = default_accumulation_branch(plan)
     lines = [
@@ -484,6 +522,9 @@ def orchestration_block(state_path, plan, session, branch, row_lines,
     ]
     if requirements_doc is not None:
         lines.append("- **Requirements doc:** {0}".format(requirements_doc))
+    if orchestrator_session is not None:
+        lines.append(
+            "- **Orchestrator session:** {0}".format(orchestrator_session))
     lines += [
         "- **Rows this session must obey:**",
     ]
@@ -531,6 +572,11 @@ def main(argv=None):
     parser.add_argument("--new-path", action="append", default=[],
                         help="a cited path the session creates, exempt from "
                              "the exists check (repeatable)")
+    parser.add_argument("--orchestrator-session", default=None,
+                        help="the orchestrator's session name, emitted as "
+                             "the block's 'Orchestrator session:' field so "
+                             "the session can message it when done "
+                             "(default: no field)")
     args = parser.parse_args(argv)
 
     failures = []
@@ -557,6 +603,13 @@ def main(argv=None):
                 accumulation_branch, problem
             )
         )
+
+    if args.orchestrator_session is not None:
+        for problem in orchestrator_session_problems(
+                args.orchestrator_session):
+            failures.append(
+                "FAIL args: --orchestrator-session {0!r} {1}".format(
+                    args.orchestrator_session, problem))
 
     try:
         session = "{0:02d}".format(int(args.session))
@@ -697,7 +750,7 @@ def main(argv=None):
         + "\n\n"
         + orchestration_block(args.state, args.plan, session, args.branch,
                               row_lines, accumulation_branch,
-                              requirements_doc)
+                              requirements_doc, args.orchestrator_session)
     )
     prompt_bytes = prompt_text.encode("utf-8")
 
