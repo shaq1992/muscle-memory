@@ -43,6 +43,10 @@ self-improver flow (or upstream releases):
     procedures/            -- git_strategy, closing_sequence, monitoring,
                               verification_cases, self_improvement, precedence,
                               comms, sim_loop (portable law)
+      orchestrator/        -- parts of /orchestrator read only when their step
+                              happens (init, grill_dispatch, worktree_opt_out,
+                              grill_ingest, sim_steps, garbage_collection,
+                              self_improver, new_incarnation, plan_end)
     templates/             -- prd_schema, plan_schema, claude_md_skeleton,
                               state_schema, handback_schema,
                               grill_handback_schema, sim_record_schema,
