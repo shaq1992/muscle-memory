@@ -14,6 +14,9 @@ code.claude.com/docs/en/statusline, confirmed by a live capture on Claude Code
                                        call; 0 before the first reply)
     context_window.context_window_size (the model's full window, e.g.
                                        200000 or 1000000; never guessed)
+    context_window.used_percentage    (bar COLOUR only: share of the way to
+                                       auto-compact; null before the first
+                                       reply and after /compact)
     context_window.current_usage.{input_tokens, cache_read_input_tokens,
                                   cache_creation_input_tokens}
     prompt_cache.hit_ratio            (fallback for the cache share)
@@ -25,9 +28,12 @@ Output:
     line 1  <model> (<effort>) | <context bar> <used>/<total> | cache NN% | $N.NN | <branch>[*]
             used/total in the /context style: 850, 38K, 1M, 1.2M (whole K;
             M to one decimal). The bar fills by the same ratio -- used
-            against the FULL window, not the auto-compact point (so not
-            context_window.used_percentage). Either key missing, null or
-            not a number, or a window of 0 or less: the part is left out.
+            against the FULL window, not the auto-compact point. The bar's
+            COLOUR warns of auto-compact instead: green / yellow / red by
+            context_window.used_percentage (YELLOW_AT, RED_AT), falling back
+            to the full-window share when that is null. Either token key
+            missing, null or not a number, or a window of 0 or less: the
+            part is left out.
     line 2  only when a plan shows -- see plan_line() for which plan:
             plan <name> . sNN <status> [. handback waiting]
             or: N plans active [. handback waiting: <plan>, ...]
@@ -146,7 +152,9 @@ def context_part(data):
         return None
     pct = max(0.0, min(100.0, used * 100.0 / size))
     filled = int(round(pct * BAR_CELLS / 100.0))
-    code = BAND_RED if pct >= RED_AT else BAND_YELLOW if pct >= YELLOW_AT else BAND_GREEN
+    compact = number(get(data, "context_window", "used_percentage"))
+    warn = pct if compact is None else compact
+    code = BAND_RED if warn >= RED_AT else BAND_YELLOW if warn >= YELLOW_AT else BAND_GREEN
     bar = paint("█" * filled, code) if filled else ""
     if filled < BAR_CELLS:
         bar += paint("░" * (BAR_CELLS - filled), C_EMPTY)

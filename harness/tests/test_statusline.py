@@ -15,6 +15,8 @@ sample stdin JSON and fixture project trees (session markers under
    context tokens -- used/total in the /context style (60K/200K, 300K/1M)
    from total_input_tokens and context_window_size, the bar on the same
    ratio, no percent text, and the part hidden when either is missing;
+   the bar COLOUR by closeness to auto-compact (used_percentage), falling
+   back to the full-window share when that is null;
 3. missing fields -- the pre-first-reply shape (nulls, no effort) and an
    empty object still print a line (a crash blanks the line at start);
 4. malformed JSON / empty stdin -- a minimal line, never a traceback;
@@ -155,7 +157,7 @@ class StatuslineTest(unittest.TestCase):
     def test_empty_bar_cells_are_grey(self):
         out = self.run_json(full_input(self.project))  # 60K of 200K -> 3 filled
         self.assertIn(GREY + "░" * 7, out)
-        self.assertIn(GREEN + "█" * 3, out)
+        self.assertIn(YELLOW + "█" * 3, out)  # 75% of the way to auto-compact
 
     def test_parts_get_distinct_colours(self):
         """Model, effort, cache, cost and branch each carry their own
@@ -264,10 +266,12 @@ class StatuslineTest(unittest.TestCase):
     # -- 2. colour bands ---------------------------------------------------
 
     def bar_colour(self, pct):
+        """Colour by closeness to auto-compact (used_percentage); the fill
+        stays at 60K of 200K whatever the colour."""
         data = full_input(self.project)
-        data["context_window"]["total_input_tokens"] = pct * 2000  # of 200K
+        data["context_window"]["used_percentage"] = pct
         out = self.run_json(data)
-        idx = out.index("{0}K/200K".format(pct * 2))
+        idx = out.index("60K/200K")
         prefix = out[:idx]
         found = [(prefix.rfind(c), c) for c in (GREEN, YELLOW, RED)]
         return max(found)[1]
@@ -345,14 +349,22 @@ class StatuslineTest(unittest.TestCase):
         out = self.run_json(data)
         return out, self.lines(out)[0]
 
-    def test_fill_follows_tokens_not_used_percentage(self):
+    def test_fill_follows_tokens_colour_follows_auto_compact(self):
         """used_percentage (auto-compact window) says 75; tokens say 30% of
-        the full window -- the bar must follow the tokens (E022)."""
+        the full window -- the fill follows the tokens (E022), the colour
+        follows closeness to auto-compact (yellow), not the 30% (green)."""
         out = self.run_json(full_input(self.project))
-        self.assertIn(GREEN + "█" * 3, out)
+        self.assertIn(YELLOW + "█" * 3, out)
         self.assertIn(GREY + "░" * 7, out)
-        self.assertNotIn(YELLOW + "█", out)
+        self.assertNotIn(GREEN + "█", out)
         self.assertIn("60K/200K", self.lines(out)[0])
+
+    def test_colour_falls_back_to_full_window_without_used_percentage(self):
+        """used_percentage null (e.g. after /compact) while tokens are known:
+        colour by the full-window share rather than dropping the bar."""
+        out, line = self.context_text(180000, 200000, used_percentage=None)
+        self.assertIn(RED + "█" * 9, out)
+        self.assertIn("180K/200K", line)
 
     def test_one_million_window(self):
         out, line = self.context_text(300000, 1000000)
@@ -394,7 +406,7 @@ class StatuslineTest(unittest.TestCase):
         self.assertIn("101K/200K", self.context_text(101400, 200000)[1])
 
     def test_used_above_window_fills_bar_and_keeps_numbers(self):
-        out, line = self.context_text(250000, 200000)
+        out, line = self.context_text(250000, 200000, used_percentage=100)
         self.assertIn("250K/200K", line)
         self.assertIn(RED + "█" * 10, out)
 
