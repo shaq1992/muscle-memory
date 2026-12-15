@@ -796,3 +796,53 @@ class TestManualCheckMode(HandbackHookEnv):
         r = self.run_check(str(self.handback_path))
         self.assertEqual(0, r.returncode, r.stdout + r.stderr)
         self.assertIn("OK", r.stdout)
+
+
+class TestAddendumHandback(HandbackHookEnv):
+    """Scope item 4 (E030): extra work after a send goes in <NN>-add<k>.md.
+    The session re-points its marker at the addendum; the hook checks it
+    like a handback, plus its link to the first one."""
+
+    def setUp(self):
+        super(TestAddendumHandback, self).setUp()
+        self.addendum_rel = (
+            "docs/orchestration/{0}/handbacks/{1:02d}-add1.md".format(
+                PLAN_NAME, SESSION_NUMBER))
+        self.addendum_path = self.proj / self.addendum_rel
+        self.write_handback(ID_RECEIPT_COMPLETE)  # the first, already sent
+        self.write_manifest()
+
+    def addendum(self, link=True):
+        text = ID_RECEIPT_COMPLETE
+        if link:
+            text = text.replace(
+                "Status: COMPLETE\n",
+                "Status: COMPLETE\nAddendum to: {0}\n".format(
+                    self.handback_rel), 1)
+        self.addendum_path.write_text(text, encoding="utf-8")
+
+    def test_valid_addendum_allows_and_removes_marker(self):
+        # Prevents: the hook blocking a valid addendum -- its receipt is the
+        # first handback's, verified against the same dispatch manifest.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.addendum()
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())
+
+    def test_unlinked_addendum_blocks(self):
+        # Prevents: an addendum with no link to the first handback passing
+        # the session's close, only to fail later at ingest.
+        self.write_marker(handback_path=self.addendum_rel)
+        self.addendum(link=False)
+        self.assert_blocked("Addendum to:")
+
+    def test_check_receipt_derives_base_manifest_for_addendum(self):
+        # Prevents: the orchestrator's lock-(b) receipt check failing on
+        # every addendum by looking for dispatches/07-add1.json.
+        self.addendum()
+        r = subprocess.run(
+            [sys.executable, str(self.hook_copy), "--check-receipt",
+             str(self.addendum_path)],
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertIn("07.json", r.stdout)

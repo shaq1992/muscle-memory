@@ -155,6 +155,13 @@ The same four steps run for a phase and for an orchestrated session; read
 push/merge/delete entirely and reports "no tracked changes this phase"
 plainly, naming why (e.g. all deliverables were config-only or gitignored).
 
+**Extra work after the close:** when the user asks an orchestrated session for
+more after step 4 (its handback reopened, or an addendum handback after it
+reported -- `commands/grill_and_implement.md` Step 5), the session runs steps
+2-4 again: `git fetch origin`, re-cut the same `<plan_name>-session-<NN>` branch
+from the current `origin/<accumulation-branch>`, commit, and close with 4a-4f.
+It never commits straight onto the accumulation branch.
+
 ## Plan-end PR flow
 
 At the final phase (for an orchestrated plan: on the user's declaration that

@@ -639,3 +639,24 @@ class TestArmedMarkerHonoredEndToEnd(ArmHookEnv):
         verdict, _ = self.stop_decision("some-other-session")
         self.assertEqual("allow", verdict)
         self.assertTrue(self.marker_path.exists())
+
+
+class TestOrchestratorSessionFieldArms(ArmHookEnv):
+    def test_block_with_orchestrator_session_field_arms_full_marker(self):
+        # Prevents: the optional Orchestrator session field (scope item 4)
+        # breaking the block parse, so a dispatch that names its orchestrator
+        # silently loses its handback marker.
+        prompt = BODY_TEXT + orchestration_block(
+            "docs/orchestration/{0}_state.md".format(PLAN_NAME),
+            PLAN_NAME,
+            SESSION_NUMBER,
+            BRANCH,
+            ROW_LINES,
+            orchestrator_session="example_orch_1",
+        )
+        self.assertIn("- **Orchestrator session:** example_orch_1\n", prompt)
+        self.arm(prompt, session=self.SESSION)
+        marker = self.read_marker()
+        self.assertEqual(MARKER_KEYS, set(marker))
+        self.assertEqual(HANDBACK_REL, marker["handback_path"])
+        self.assertEqual(SESSION_NUMBER, marker["session_number"])
