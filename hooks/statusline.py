@@ -61,6 +61,26 @@ MAX_READ = 200000
 
 USE_COLOR = "NO_COLOR" not in os.environ
 
+# Palette (16-colour ANSI SGR codes, so every terminal that shows colour
+# shows these): one colour per part, so the eye finds each at a glance.
+C_MODEL = "1;96"  # bold bright cyan
+C_EFFORT = "95"  # bright magenta
+C_EMPTY = "90"  # grey: the unfilled bar cells and the separators
+C_CACHE = "94"  # bright blue
+C_COST = "93"  # bright yellow
+C_BRANCH = "92"  # bright green
+C_DIRTY = "1;91"  # bold bright red: the uncommitted mark
+C_PLAN = "1;97"  # bold bright white: plan name
+C_SESSION = "96"  # bright cyan: sNN
+C_WAITING = "1;33"  # bold yellow: handback waiting
+BAND_GREEN, BAND_YELLOW, BAND_RED = "32", "33", "31"
+STATUS_COLOURS = {
+    "COMPLETE": "92",
+    "PARTIAL": "93",
+    "ABANDONED": "91",
+    "OPEN": "37",
+}
+
 
 def paint(text, code):
     if not USE_COLOR:
@@ -95,7 +115,9 @@ def model_part(data):
     name = text(get(data, "model", "display_name")) or text(get(data, "model", "id"))
     name = name or "claude"
     effort = text(get(data, "effort", "level"))
-    return "{0} ({1})".format(name, effort) if effort else name
+    if effort:
+        return "{0} {1}".format(paint(name, C_MODEL), paint("(" + effort + ")", C_EFFORT))
+    return paint(name, C_MODEL)
 
 
 def context_part(data):
@@ -104,9 +126,11 @@ def context_part(data):
         return None
     pct = max(0, min(100, int(round(pct))))
     filled = int(round(pct * BAR_CELLS / 100.0))
-    bar = "█" * filled + "░" * (BAR_CELLS - filled)
-    code = "31" if pct >= RED_AT else "33" if pct >= YELLOW_AT else "32"
-    return paint("{0} {1}%".format(bar, pct), code)
+    code = BAND_RED if pct >= RED_AT else BAND_YELLOW if pct >= YELLOW_AT else BAND_GREEN
+    bar = paint("█" * filled, code) if filled else ""
+    if filled < BAR_CELLS:
+        bar += paint("░" * (BAR_CELLS - filled), C_EMPTY)
+    return "{0} {1}".format(bar, paint("{0}%".format(pct), code))
 
 
 def cache_part(data):
@@ -123,14 +147,14 @@ def cache_part(data):
         share = number(get(data, "prompt_cache", "hit_ratio"))
     if share is None:
         return None
-    return "cache {0}%".format(int(round(max(0.0, min(1.0, share)) * 100)))
+    return paint("cache {0}%".format(int(round(max(0.0, min(1.0, share)) * 100))), C_CACHE)
 
 
 def cost_part(data):
     cost = number(get(data, "cost", "total_cost_usd"))
     if cost is None:
         return None
-    return "${0:.2f}".format(cost)
+    return paint("${0:.2f}".format(cost), C_COST)
 
 
 def git_part(directory):
@@ -166,7 +190,7 @@ def git_part(directory):
         return None
     if branch == "(detached)":
         branch = "detached"
-    return branch + ("*" if dirty else "")
+    return paint(branch, C_BRANCH) + (paint("*", C_DIRTY) if dirty else "")
 
 
 # -- line 2 -----------------------------------------------------------------
@@ -252,11 +276,14 @@ def waiting(plan):
 
 def session_label(nn, hb_status, row_status):
     status = hb_status or (row_status.split()[0] if row_status.split() else "")
-    return "s{0} {1}".format(nn, status).strip()
+    label = paint("s{0}".format(nn), C_SESSION)
+    if status:
+        label += " " + paint(status, STATUS_COLOURS.get(status, "37"))
+    return label
 
 
 def describe(plan, session_number=None):
-    parts = ["plan " + plan["name"]]
+    parts = [paint("plan", C_EMPTY) + " " + paint(plan["name"], C_PLAN)]
     rows = plan["rows"]
     chosen = None
     if session_number is not None:
@@ -268,10 +295,10 @@ def describe(plan, session_number=None):
     if chosen:
         parts.append(session_label(*chosen))
     elif session_number is not None:
-        parts.append("s{0}".format(session_number))
+        parts.append(paint("s{0}".format(session_number), C_SESSION))
     if waiting(plan):
-        parts.append(paint("handback waiting", "1;33"))
-    return " · ".join(parts)
+        parts.append(paint("handback waiting", C_WAITING))
+    return paint(" · ", C_EMPTY).join(parts)
 
 
 def own_marker_plan(project, session_id):
@@ -318,10 +345,12 @@ def plan_line(project, session_id):
         return None
     if len(plans) == 1:
         return describe(plans[0])
-    line = "{0} plans active".format(len(plans))
+    line = paint("{0} plans active".format(len(plans)), C_PLAN)
     waiting_names = [p["name"] for p in plans if waiting(p)]
     if waiting_names:
-        line += " · " + paint("handback waiting: " + ", ".join(waiting_names), "1;33")
+        line += paint(" · ", C_EMPTY) + paint(
+            "handback waiting: " + ", ".join(waiting_names), C_WAITING
+        )
     return line
 
 
@@ -340,7 +369,7 @@ def build(data):
     for part in (context_part(data), cache_part(data), cost_part(data), git_part(current)):
         if part:
             first.append(part)
-    lines = [" | ".join(first)]
+    lines = [paint(" | ", C_EMPTY).join(first)]
     session_id = text(data.get("session_id"))
     second = plan_line(project, session_id)
     if second:
