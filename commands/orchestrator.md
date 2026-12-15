@@ -132,7 +132,8 @@ replying:
 - `## Maybe` may be empty, and usually should be at init.
 - `## Dispatched` is empty until the first dispatch.
 - `## Orchestrator log` seeds its two required lines: `- Incarnations: 1` and
-  `- Next row ID: E001`.
+  `- Next row ID: E001`, plus the code-review line
+  `- Last code review: none; sessions since: 0` (Step 9 "Code review cadence").
 
 Initialising the plan does not create any branch. The plan's accumulation branch --
 `integration/<plan_name>` by default -- is cut by the plan's first work unit under the
@@ -501,7 +502,9 @@ A handback's structure and vocabularies are defined in
 
 **What triggers an ingest.** The USER does, by saying the session came back --
 or the SESSION does, by its one "Handback ready" message (below). There is no
-polling, no watching and no background work: the orchestrator has no turn
+polling, no watching and no background work to detect a return (the one
+background job, the code review below, finds bugs and never triggers an
+ingest): the orchestrator has no turn
 except the one the user or such a message gives it, and while a dispatched
 session is running there may be no orchestrator session alive at all. The other
 entry point is
@@ -672,6 +675,44 @@ transcribed without that decision.
    next, and would re-derive a session that has already returned. Refilling
    `## Next` is not dispatching, so it does not breach Step 6 -- but a horizon
    the user has not chosen is a proposal, and must be written as one.
+
+**Code review cadence (after the five actions).** A built-in `/code-review`
+runs in the background after every FIVE code-merging sessions, so real bugs
+are caught while the work is fresh, without the user asking or waiting. Its
+durable record is the `- Last code review: <none or commit sha>; sessions
+since: <N>` line in `## Orchestrator log` (format owned by
+@.claude/harness/templates/state_schema.md); a state file without it gets it
+at this ingest, with N counted from the log's ingest notes.
+
+1. **Count.** The ingested session counts when it merged code into the
+   accumulation branch: its handback reports a merge and, after
+   `git fetch origin`, that merge is on `origin/<accumulation branch>`. A
+   requirements-grilling session, a session that merged nothing, and an
+   addendum do not count. Bump `sessions since` in place.
+2. **At five, start the review unasked.** `git fetch origin`, then
+   `H=$(git rev-parse origin/<accumulation branch>)`. The range is
+   `<last>..H`: `<last>` is the line's commit, or for `none` the commit the
+   accumulation branch was cut from
+   (`git merge-base origin/<its base branch> H`). Start it with the Skill
+   tool as `/code-review high <last>..H` -- never `--fix` (the orchestrator
+   edits no code), never `--comment`, never the `max` or `ultra` level unless
+   the user asked. It runs as a background subagent and its findings arrive
+   later in this conversation; do not wait for them and do not hold a
+   dispatch for them. Before replying, rewrite the line as
+   `- Last code review: H; sessions since: 0` and append a dated note
+   `code review started <last>..H`.
+3. **When the findings arrive,** save them verbatim as a report (naming and
+   header per "Delegating to sub-agents" below, `Agent: code-review`), append
+   a dated note `code review <last>..H: <k> findings, <report path>`, and tell
+   the user in a few lines: the count, then one line per finding. Real bugs
+   only: leave out style points and nits. Each finding is fixed in the next
+   session -- its dispatch names the report and the findings -- or, when the
+   user says not to fix it, it is listed in the plan PR body (Step 12). A
+   later ingest that shows a finding fixed appends a dated note
+   `code review finding <report path> #<n> fixed by session <NN>`.
+4. **On resume,** a `code review started <range>` note with no findings note
+   for that range means the review died with the old context: start the same
+   range again, without touching the line.
 
 The summary's last line reports `## Established`'s row count and byte size
 against the GC threshold (80 rows OR 45 KB -- either bound trips). An OVER
@@ -919,6 +960,15 @@ that IS the base) using the same title/body convention, and record the PR link i
 unchanged. The user merges; the orchestrator never runs `gh pr merge`.
 
 On the user's declaration that the plan is done:
+
+Before item 1, **the leftover code review.** After `git fetch origin`, if
+`origin/<accumulation branch>` has commits past the `- Last code review:`
+commit (or the line reads `none`), run the review on that range exactly as
+Step 9 "Code review cadence" items 2-3 say, then WAIT for its findings: the
+PR body depends on them. Report them to the user, who decides per finding:
+fix it in one more session, or list it. The PR body then lists every finding
+in this plan's code-review reports that no log note marks fixed, per the PR
+body rule in @.claude/harness/procedures/git_strategy.md.
 
 1. Push the accumulation branch and open the pull request onto its base per the
    plan-end PR flow in @.claude/harness/procedures/git_strategy.md -- including its

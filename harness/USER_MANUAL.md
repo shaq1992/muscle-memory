@@ -335,6 +335,15 @@ Schemas: `harness/templates/state_schema.md` (state) and
    (owner: `harness/procedures/git_strategy.md`, Plan-end PR flow step 1). Nothing
    else in this lane ever reaches the protected branch.
 
+**Code review every five sessions.** After the fifth session since the last review that
+merged code is ingested, the orchestrator starts a built-in `/code-review high` in the
+background on just the range merged since that review, without asking and without
+holding the next dispatch, and reports real bugs in a few lines. Each finding is fixed
+in the next session or listed in the plan PR body; before the plan PR one leftover review
+covers anything not yet reviewed. The last reviewed point and the count live in the state
+file's `- Last code review:` log line, so they survive compaction and resume (owners:
+`commands/orchestrator.md` Step 9 and Step 12, `harness/procedures/git_strategy.md`).
+
 **The legible end states** come from writing the handback stub early: a stub still at
 `Status: OPEN` means the session died or is still working (the orchestrator asks you
 which), `PARTIAL` / `ABANDONED` is an
