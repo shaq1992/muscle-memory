@@ -87,6 +87,15 @@ LOG_HEADING = "## Orchestrator log"
 NEXT_ID_RE = re.compile(r"^- Next row ID: E(\d{3})\s*$")
 ID_MAX = 999
 
+# The OPTIONAL code-review record in ## Orchestrator log (state_schema.md):
+# the last reviewed commit on the accumulation branch (or "none") and the
+# count of code-merging sessions ingested since. Absent is valid (older
+# state files); present, it must parse and appear once.
+CODE_REVIEW_PREFIX = "- Last code review:"
+CODE_REVIEW_RE = re.compile(
+    r"^- Last code review: (none|[0-9a-f]{7,40}); sessions since: (\d+)\s*$"
+)
+
 
 def fmt_id(n):
     return "E{0:03d}".format(n)
@@ -354,7 +363,10 @@ def check_state_structure(lines):
       4. the '- Next row ID: E<NNN>' counter in ## Orchestrator log parses
          and exceeds the highest E-ID in ## Established;
       5. every data row in ## Established and ## Open is pipe-clean (splits
-         into exactly 5 cells -- more signals an embedded literal pipe).
+         into exactly 5 cells -- more signals an embedded literal pipe);
+      6. the OPTIONAL '- Last code review: <none or sha>; sessions since:
+         <N>' line in ## Orchestrator log, when present, parses and appears
+         once (absent is valid: older state files predate it).
     """
     failures = []
 
@@ -477,6 +489,26 @@ def check_state_structure(lines):
                     "5) -- a literal pipe in cell text breaks the row shape; "
                     "use a slash or 'or' instead: {2!r}".format(
                         heading, n, s[:80])
+                )
+
+    # (6) Optional code-review record: parses and appears at most once.
+    if log_bounds is not None:
+        review_lines = [
+            lines[i].strip() for i in range(log_bounds[0], log_bounds[1])
+            if lines[i].strip().startswith(CODE_REVIEW_PREFIX)
+        ]
+        if len(review_lines) > 1:
+            failures.append(
+                "FAIL state: '{0}' appears {1} times in {2} (at most "
+                "once)".format(CODE_REVIEW_PREFIX, len(review_lines),
+                               LOG_HEADING)
+            )
+        for line in review_lines:
+            if not CODE_REVIEW_RE.match(line):
+                failures.append(
+                    "FAIL state: unparseable '{0}' line in {1} -- expected "
+                    "'{0} <none or commit sha>; sessions since: <N>': "
+                    "{2!r}".format(CODE_REVIEW_PREFIX, LOG_HEADING, line[:80])
                 )
 
     return failures
