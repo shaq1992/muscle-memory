@@ -335,14 +335,11 @@ def parse_handback_name(filename):
     return m.group(1), (int(m.group(2)) if m.group(2) else None)
 
 
-def addendum_link_failures(content, addendum_path, first_text):
-    """Failures of an addendum's link to its first handback, as plain
-    sentences (the caller prefixes them).
-
-    content: the addendum's text. addendum_path: its path (only the
-    directory and the session number are used). first_text: the text of
-    <NN>.md in the same directory, or None when it cannot be read. Only the
-    first handback's Status line is looked at -- never its sections."""
+def addendum_link_line_failures(content, addendum_path):
+    """Failures of an addendum's 'Addendum to:' LINE alone: present, and
+    naming this session's <NN>.md. Never reads the first handback -- the
+    whole check for an ABANDONED addendum, whose abandon path must not
+    depend on a file the session cannot fix (code review 02 finding 2)."""
     failures = []
     name = parse_handback_name(addendum_path.replace("\\", "/").rsplit("/", 1)[-1])
     if name is None or name[1] is None:
@@ -358,6 +355,18 @@ def addendum_link_failures(content, addendum_path, first_text):
         failures.append(
             "'Addendum to: {0}' must name this session's first handback, "
             "{1}".format(m.group(1), first_name))
+    return failures
+
+
+def addendum_first_failures(addendum_path, first_text):
+    """Failures of the first handback an addendum links to: it must exist
+    beside the addendum with a terminal Status. Only its Status line is
+    looked at -- never its sections."""
+    failures = []
+    name = parse_handback_name(addendum_path.replace("\\", "/").rsplit("/", 1)[-1])
+    if name is None or name[1] is None:
+        return []
+    first_name = "{0}.md".format(name[0])
     if first_text is None:
         failures.append(
             "the first handback {0} is missing beside the addendum".format(
@@ -371,6 +380,18 @@ def addendum_link_failures(content, addendum_path, first_text):
                 "still OPEN, extra work goes into it, not into an "
                 "addendum".format(first_name, status or "without a Status"))
     return failures
+
+
+def addendum_link_failures(content, addendum_path, first_text):
+    """Failures of an addendum's link to its first handback, as plain
+    sentences (the caller prefixes them): the link line, then the first
+    handback itself.
+
+    content: the addendum's text. addendum_path: its path (only the
+    directory and the session number are used). first_text: the text of
+    <NN>.md in the same directory, or None when it cannot be read."""
+    return (addendum_link_line_failures(content, addendum_path)
+            + addendum_first_failures(addendum_path, first_text))
 
 
 def check_state_structure(lines):

@@ -49,7 +49,10 @@ its own, exactly like <NN>.md, except that: its header must carry
 "Addendum to: <path>" naming <NN>.md in the same directory, and that first
 handback must exist with a terminal Status -- only its Status line is
 read, never its sections, so a second ingest never re-reads or re-applies
-the first (FAIL addendum: ... otherwise); ## Dispatched is never touched
+the first (FAIL addendum: ... otherwise; for an ABANDONED addendum a
+missing or unfinalized first handback is a WARN addendum line instead,
+because the Stop hook lets an abandoned addendum end on its link line
+alone); ## Dispatched is never touched
 (the first handback already settled the row); an OPEN addendum ingests
 nothing. Any other filename fails ("FAIL args"). An addendum is ingested
 ONCE: every non-OPEN addendum ingest records '<NN>-add<k>' on the state
@@ -80,7 +83,8 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from handback_validation import (  # noqa: E402
     Delta,
-    addendum_link_failures,
+    addendum_first_failures,
+    addendum_link_line_failures,
     addenda_ingested,
     cells,
     first_cell,
@@ -435,9 +439,18 @@ def main(argv=None):
                 first_text = f.read()
         except OSError:
             first_text = None
-        for problem in addendum_link_failures(hb_text, args.handback,
-                                              first_text):
+        for problem in addendum_link_line_failures(hb_text, args.handback):
             failures.append("FAIL addendum: {0}".format(problem))
+        # The first handback must exist and be finalized -- except for an
+        # ABANDONED addendum, which the Stop hook lets end on its link line
+        # alone (the abandon path must always be reachable): there it is a
+        # warning, so a stop the hook allowed is never refused here for it
+        # (code review 02 finding 2).
+        for problem in addendum_first_failures(args.handback, first_text):
+            if status == "ABANDONED":
+                warnings.append("WARN addendum: {0}".format(problem))
+            else:
+                failures.append("FAIL addendum: {0}".format(problem))
         # Ingested once (code review 01 finding 1): the state file's
         # '- Addenda ingested:' log line lists every addendum already
         # applied; a listed one is refused, state untouched.

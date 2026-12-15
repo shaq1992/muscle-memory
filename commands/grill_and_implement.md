@@ -419,14 +419,18 @@ do the work -- a new branch cut per "Extra work after the close" in
 `harness/procedures/git_strategy.md` -- and finalize again. The orchestrator never sees
 the early terminal handback as finished.
 
-**Without an `Orchestrator session:` field, ask before reopening.** In manual hand-off
-mode the user tells the orchestrator directly, so the session cannot know whether the
-handback was already ingested -- and reopening an ingested one feeds its old rows in a
-second time. So before reopening, ask through AskUserQuestion whether the orchestrator
-was already told: "Already told, or not sure: use an addendum" (recommended -- always
-safe) or "Not told yet: reopen this handback". Reopen only on "Not told yet"; otherwise
-write an addendum ("Extra work after the report" below). With the field, no question is
-needed: the session knows whether it sent the message.
+**Ask before reopening unless this session sent "Handback ready" itself.** Reopening a
+handback the orchestrator already ingested feeds its old rows in a second time, so the
+session reopens without a question only when it KNOWS the orchestrator was not told: the
+user just answered "More work" to the session's own pre-send question ("Tell the
+orchestrator" item 3 below), before any send. If the session did successfully send
+"Handback ready", the handback is frozen: write an addendum, no question. In every other
+case the user may have told the orchestrator by hand -- no `Orchestrator session:` field
+(manual hand-off), a `PARTIAL` or `ABANDONED` close (those never send), or a send that
+failed or was held -- so before reopening, ask through AskUserQuestion whether the
+orchestrator was already told: "Already told, or not sure: use an addendum" (recommended
+-- always safe) or "Not told yet: reopen this handback". Reopen only on "Not told yet";
+otherwise write an addendum ("Extra work after the report" below).
 
 ### Tell the orchestrator (ORCHESTRATED ONLY, when the block names `Orchestrator session:`)
 

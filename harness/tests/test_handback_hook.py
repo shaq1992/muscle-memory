@@ -892,6 +892,35 @@ class TestAbandonedAddendum(TestAddendumHandback):
         self.three_liner()
         self.assert_allowed_stop()
 
+    def test_abandoned_addendum_allows_when_first_missing(self):
+        # Code review 02 finding 2 (E052). Prevents: a session that cannot
+        # end at all because <NN>.md was moved away -- the abandon path must
+        # never depend on a file the session cannot fix.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.handback_path.unlink()
+        self.three_liner()
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())
+
+    def test_abandoned_addendum_allows_when_first_open(self):
+        # Code review 02 finding 2 (E052). Prevents: the same lock when
+        # <NN>.md was reopened to OPEN after the addendum was started.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.write_handback("Status: OPEN\n")
+        self.three_liner()
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())
+
+    def test_abandoned_addendum_wrong_link_still_blocks(self):
+        # Prevents: the relaxation dropping the link-line check too, so the
+        # ingest refuses an addendum the hook let through.
+        self.write_marker(handback_path=self.addendum_rel)
+        self.addendum_path.write_text(
+            "Status: ABANDONED\nAddendum to: docs/orchestration/{0}/"
+            "handbacks/99.md\n\nStopped.\n".format(PLAN_NAME),
+            encoding="utf-8")
+        self.assert_blocked("{0:02d}.md".format(SESSION_NUMBER))
+
     def test_abandoned_first_handback_still_two_lines(self):
         # Prevents: the link check leaking onto a first handback's abandon.
         marker = self.write_marker()

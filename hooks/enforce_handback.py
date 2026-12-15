@@ -53,10 +53,15 @@ Checks, in order:
   4. ABANDONED -> ALLOW and remove the marker. The abandon path must cost
      about THREE LINES: a status field and one sentence. An ADDENDUM
      (<NN>-add<k>.md) is the one exception that adds a line: its
-     "Addendum to:" link is checked even when ABANDONED (check 5d), because
-     the ingest checks it for every non-OPEN status -- so its minimum is the
-     Status line, the link line and one sentence, and a block for an
-     addendum prints that three-line minimum with the real link filled in;
+     "Addendum to:" LINE is checked even when ABANDONED -- present and
+     naming <NN>.md -- because the ingest checks it for every non-OPEN
+     status, so its minimum is the Status line, the link line and one
+     sentence, and a block for an addendum prints that three-line minimum
+     with the real link filled in. Only the line: the first handback's
+     existence or Status is never read on the abandon path, because a
+     session cannot fix a moved or reopened <NN>.md and the abandon path
+     must always be reachable (code review 02 finding 2; the ingest warns
+     instead of refusing for the same case);
   5. PARTIAL or COMPLETE -- the statuses that claim real work landed -- run
      every remaining check and report ALL failures in ONE block, so a session
      never learns about its defects one round-trip at a time:
@@ -144,6 +149,7 @@ sys.path.insert(0, os.path.join(CLAUDE_DIR, "harness", "scripts"))
 from handback_validation import (  # noqa: E402
     SCOPE_HEADING,
     addendum_link_failures,
+    addendum_link_line_failures,
     parse_handback_name,
     parse_delta,
     parse_observations,
@@ -404,6 +410,22 @@ def _addendum_link_failures(content, handback_path):
             "; ".join(link_failures))]
 
 
+def _addendum_link_line_failures(content, handback_path):
+    """The abandon path's addendum check: the 'Addendum to:' line alone,
+    as one block-ready failure (a list of zero or one string); empty for a
+    first handback <NN>.md. Never reads the first handback."""
+    name = parse_handback_name(os.path.basename(handback_path or ""))
+    if name is None or name[1] is None:
+        return []
+    link_failures = addendum_link_line_failures(content, handback_path)
+    if not link_failures:
+        return []
+    return [
+        "Addendum link check failed: {0}. Put 'Addendum to: <path "
+        "of the first handback>' on the line after 'Status:'.".format(
+            "; ".join(link_failures))]
+
+
 def _read_text(path):
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -483,9 +505,11 @@ def main():
 
     if status == "ABANDONED":
         # The abandon path skips every PARTIAL / COMPLETE check, but an
-        # addendum still needs its link line: the ingest checks it for every
-        # non-OPEN status (code review 01 finding 2).
-        link_failures = _addendum_link_failures(content, resolved_path)
+        # addendum still needs its link LINE: the ingest checks it for every
+        # non-OPEN status (code review 01 finding 2). Never the first
+        # handback itself -- a missing or reopened <NN>.md would block the
+        # abandon path forever (code review 02 finding 2).
+        link_failures = _addendum_link_line_failures(content, resolved_path)
         if link_failures:
             _block(
                 "Handback check failed: {0} is 'Status: ABANDONED', and an "
