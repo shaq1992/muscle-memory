@@ -678,6 +678,46 @@ class TestAddendumHandback(IngestEnv):
             self.assertIn("FAIL addendum", r.stdout)
             self.assertIn("OPEN", r.stdout)
 
+    def abandoned_addendum(self, link=None):
+        link = link or "docs/orchestration/{0}/handbacks/{1}.md".format(
+            PLAN, SESSION)
+        return "Status: ABANDONED\nAddendum to: {0}\n\nStopped.\n".format(link)
+
+    def test_abandoned_addendum_first_missing_or_open_ingests_with_warning(self):
+        # Code review 02 finding 2 (E052). Prevents: the ingest refusing an
+        # ABANDONED addendum the Stop hook allowed (the hook no longer reads
+        # the first handback on the abandon path), so the plan is stuck with
+        # an addendum no one can fix.
+        for label, first in (("missing", None), ("OPEN", "OPEN")):
+            with self.subTest(case=label):
+                if self.handback.exists():
+                    self.handback.unlink()
+                if first:
+                    self.write_first(handback_text(status=first))
+                self.addendum = self.handbacks / "{0}-add{1}.md".format(
+                    SESSION, 1 if first is None else 2)
+                r = self.run_addendum(self.abandoned_addendum())
+                self.assert_ok(r)
+                self.assertIn("WARN", r.stdout)
+                self.assertIn("{0}.md".format(SESSION), r.stdout)
+                self.assertNotIn("FAIL", r.stdout)
+
+    def test_abandoned_addendum_wrong_link_still_fails(self):
+        # Prevents: the relaxation dropping the link-line check, so an
+        # abandoned addendum naming another session's handback is accepted.
+        self.write_first()
+        r = self.run_addendum(self.abandoned_addendum(
+            link="docs/orchestration/{0}/handbacks/02.md".format(PLAN)))
+        self.assert_failed_untouched(r)
+        self.assertIn("FAIL addendum", r.stdout)
+
+    def test_partial_addendum_first_missing_still_fails(self):
+        # Prevents: the ABANDONED relaxation leaking onto PARTIAL, which
+        # carries rows and must wait for a finalized first handback.
+        r = self.run_addendum(addendum_text(status="PARTIAL"))
+        self.assert_failed_untouched(r)
+        self.assertIn("FAIL addendum", r.stdout)
+
     def test_other_suffixes_still_fail_the_filename_rule(self):
         # Prevents: loosening the <NN>.md rule beyond the one addendum
         # shape -- a stray 03-extra.md is not a handback.

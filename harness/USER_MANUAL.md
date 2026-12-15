@@ -318,9 +318,10 @@ Schemas: `harness/templates/state_schema.md` (state) and
    the orchestrator is closed or the send fails, the session says so and you tell the
    orchestrator yourself, as before. Extra work you ask for after that message goes in
    a small addendum handback (`<NN>-add1.md`), ingested on its own and only once (owner:
-   `harness/templates/handback_schema.md`). Without that field, a session asked for more
-   after it finished first asks you whether you already told the orchestrator, and
-   writes an addendum unless you say you have not. Ingest is mechanical: the
+   `harness/templates/handback_schema.md`). A session asked for more after it finished,
+   that did not send that message itself (no field, a `PARTIAL` or `ABANDONED` close,
+   or a send that failed or was held), first asks you whether you already told the
+   orchestrator, and writes an addendum unless you say you have not. Ingest is mechanical: the
    handback's `## Delta` rows arrive pre-formatted in the state file's own table shape,
    and the ingest script (`harness/scripts/ingest_handback.py`, the orchestrator's pen)
    applies them verbatim -- nobody re-authors a row, and the orchestrator reads only the

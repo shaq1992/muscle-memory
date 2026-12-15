@@ -55,5 +55,46 @@ class TestReopenAsksInManualMode(unittest.TestCase):
         self.assertRegex(text, r"(?i)not sure.{0,80}addendum")
 
 
+class TestReopenAsksUnlessSent(unittest.TestCase):
+    """Code review 02 finding 1 (E052): with the 'Orchestrator session:'
+    field the rule said no question was needed, but PARTIAL and ABANDONED
+    never send, and a send can fail or be held -- the user then tells the
+    orchestrator by hand, it ingests, and a silent reopen stamps the old
+    ADD rows twice. The question is now skipped only when the session knows
+    the answer: it sent "Handback ready" itself (addendum, frozen) or the
+    user just chose "More work" at its own pre-send question."""
+
+    def grill_rule(self):
+        return section(GRILL.read_text(encoding="utf-8"),
+                       "**More work asked before the report",
+                       "### Tell the orchestrator")
+
+    def test_grill_no_longer_exempts_the_field(self):
+        # Prevents: a session with the field reopening an already-ingested
+        # PARTIAL / ABANDONED handback without asking.
+        text = self.grill_rule()
+        self.assertNotIn("With the field, no question is needed", text)
+        self.assertIn("Handback ready", text)
+        for case in ("PARTIAL", "ABANDONED", "failed", "held"):
+            self.assertIn(case, text, case)
+
+    def test_grill_sent_means_addendum(self):
+        # Prevents: a session that did send reopening the frozen handback.
+        text = self.grill_rule()
+        self.assertRegex(
+            text, r"(?i)sen[dt] \"Handback ready\".{0,40}frozen.{0,40}"
+                  r"addendum")
+
+    def test_schema_matches(self):
+        # Prevents: a lockstep miss -- the schema keeping the narrower
+        # "without the field" wording while the command asks more often.
+        text = section(SCHEMA.read_text(encoding="utf-8"),
+                       "## Reopening, the report, and the frozen handback",
+                       "## Addendum handbacks")
+        self.assertIn("Handback ready", text)
+        for case in ("PARTIAL", "ABANDONED", "failed", "held"):
+            self.assertIn(case, text, case)
+
+
 if __name__ == "__main__":
     unittest.main()
