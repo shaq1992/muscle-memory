@@ -111,7 +111,8 @@ project -- no /on_board needed):
 the whole upgrade step: it adds `statusLine` to `.claude/settings.json`, unless you
 already have a status line (in that file, in `.claude/settings.local.json`, or in
 `~/.claude/settings.json`), which it keeps and reports as "existing status line kept".
-Without the re-run nothing changes: the script sits unused.
+Without the re-run nothing changes: the script sits unused. What else is new in 8.0,
+and how plans already in progress carry on, is in `README.md` "Upgrading to 8.0".
 
 ## What the zip contains vs. must NOT contain
 
