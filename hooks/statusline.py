@@ -9,9 +9,11 @@ code.claude.com/docs/en/statusline, confirmed by a live capture on Claude Code
 2.1.347. Keys read (all optional; any may be absent or null):
 
     model.display_name / model.id     effort.level
-    context_window.used_percentage    (null before the first reply and after
-                                       /compact; measured against the
-                                       auto-compact window)
+    context_window.total_input_tokens (tokens now in context: input + cache
+                                       creation + cache read of the latest
+                                       call; 0 before the first reply)
+    context_window.context_window_size (the model's full window, e.g.
+                                       200000 or 1000000; never guessed)
     context_window.current_usage.{input_tokens, cache_read_input_tokens,
                                   cache_creation_input_tokens}
     prompt_cache.hit_ratio            (fallback for the cache share)
@@ -20,7 +22,12 @@ code.claude.com/docs/en/statusline, confirmed by a live capture on Claude Code
 
 Output:
 
-    line 1  <model> (<effort>) | <context bar> NN% | cache NN% | $N.NN | <branch>[*]
+    line 1  <model> (<effort>) | <context bar> <used>/<total> | cache NN% | $N.NN | <branch>[*]
+            used/total in the /context style: 850, 38K, 1M, 1.2M (whole K;
+            M to one decimal). The bar fills by the same ratio -- used
+            against the FULL window, not the auto-compact point (so not
+            context_window.used_percentage). Either key missing, null or
+            not a number, or a window of 0 or less: the part is left out.
     line 2  only when a plan shows -- see plan_line() for which plan:
             plan <name> . sNN <status> [. handback waiting]
             or: N plans active [. handback waiting: <plan>, ...]
@@ -120,17 +127,30 @@ def model_part(data):
     return paint(name, C_MODEL)
 
 
+def tokens(count):
+    """Compact /context-style token count: 850, 38K, 1M, 1.2M."""
+    count = int(round(count))
+    if count < 1000:
+        return str(count)
+    kilo = int(count / 1000.0 + 0.5)
+    if kilo < 1000:
+        return "{0}K".format(kilo)
+    mega = "{0:.1f}".format(count / 1000000.0)
+    return (mega[:-2] if mega.endswith(".0") else mega) + "M"
+
+
 def context_part(data):
-    pct = number(get(data, "context_window", "used_percentage"))
-    if pct is None:
+    used = number(get(data, "context_window", "total_input_tokens"))
+    size = number(get(data, "context_window", "context_window_size"))
+    if used is None or size is None or size <= 0 or used < 0:
         return None
-    pct = max(0, min(100, int(round(pct))))
+    pct = max(0.0, min(100.0, used * 100.0 / size))
     filled = int(round(pct * BAR_CELLS / 100.0))
     code = BAND_RED if pct >= RED_AT else BAND_YELLOW if pct >= YELLOW_AT else BAND_GREEN
     bar = paint("█" * filled, code) if filled else ""
     if filled < BAR_CELLS:
         bar += paint("░" * (BAR_CELLS - filled), C_EMPTY)
-    return "{0} {1}".format(bar, paint("{0}%".format(pct), code))
+    return "{0} {1}".format(bar, paint("{0}/{1}".format(tokens(used), tokens(size)), code))
 
 
 def cache_part(data):

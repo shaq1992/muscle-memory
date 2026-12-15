@@ -567,8 +567,10 @@ session writes one marker or the other, never both. The third Stop hook,
 
 `.claude/hooks/statusline.py` is the harness's status line, wired by
 `/bootstrap_to_custom_commands` Step 6 as `statusLine` in `.claude/settings.json`.
-Row one: model and effort, a context-fill bar (green below 60%, yellow to 84%, red
-from 85%), the share of the prompt served from cache, session cost, and the git branch
+Row one: model and effort, a context-fill bar with the tokens in context against the
+model's full window in the /context style (`38K/1M`, `101K/200K`; both numbers come
+from Claude Code, the bar fills by the same ratio, and the part is left out until both
+are known), coloured green below 60% of the window, yellow to 84%, red from 85%; the share of the prompt served from cache, session cost, and the git branch
 with `*` when there are uncommitted changes (new files included, gitignored files
 never). Row two appears only while a plan is in play: `plan <name> . sNN <status>`,
 plus `handback waiting` when a dispatched session's handback is finished (PARTIAL,
