@@ -155,6 +155,13 @@ The same four steps run for a phase and for an orchestrated session; read
 push/merge/delete entirely and reports "no tracked changes this phase"
 plainly, naming why (e.g. all deliverables were config-only or gitignored).
 
+**Extra work after the close:** when the user asks an orchestrated session for
+more after step 4 (its handback reopened, or an addendum handback after it
+reported -- `commands/grill_and_implement.md` Step 5), the session runs steps
+2-4 again: `git fetch origin`, re-cut the same `<plan_name>-session-<NN>` branch
+from the current `origin/<accumulation-branch>`, commit, and close with 4a-4f.
+It never commits straight onto the accumulation branch.
+
 ## Plan-end PR flow
 
 At the final phase (for an orchestrated plan: on the user's declaration that
@@ -229,6 +236,15 @@ titles and bodies. Fixed body shape: the plan one-liner; a bulleted phase list
 (drawn from the per-phase `feat:` commits, or from the per-phase `merge: ...`
 commits, which always exist because step 4c merges with `--no-ff`); a pointer note
 that detailed history lives in the per-phase commits.
+
+**Code-review findings in the plan PR body.** For an orchestrated plan, every
+finding of the plan's built-in `/code-review` runs (`commands/orchestrator.md`
+Step 9 "Code review cadence" and the Step 12 leftover review) is either fixed
+on the accumulation branch before the PR, or LISTED in the PR body under a
+`Code review` heading: one line per finding, naming its file and the bug,
+plus the report path it came from. Write `Code review: all findings fixed`
+when none are left, and `Code review: none run` for a plan that ran none. A
+finding is never dropped silently.
 
 **Post-PR fixes:** review changes requested on an open plan PR are committed
 directly on the accumulation branch and pushed; the open PR tracks them -- no

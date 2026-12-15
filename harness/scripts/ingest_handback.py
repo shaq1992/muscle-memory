@@ -42,6 +42,24 @@ orchestrator. It:
      discipline) and reports ## Established row count and byte size against
      the GC threshold (80 rows OR 45 KB -- either bound trips).
 
+ADDENDUM HANDBACKS. A handback named <NN>-add<k>.md (extra work the user
+asked for after the session already reported; shape owned by
+harness/templates/handback_schema.md "Addendum handbacks") is ingested on
+its own, exactly like <NN>.md, except that: its header must carry
+"Addendum to: <path>" naming <NN>.md in the same directory, and that first
+handback must exist with a terminal Status -- only its Status line is
+read, never its sections, so a second ingest never re-reads or re-applies
+the first (FAIL addendum: ... otherwise; for an ABANDONED addendum a
+missing or unfinalized first handback is a WARN addendum line instead,
+because the Stop hook lets an abandoned addendum end on its link line
+alone); ## Dispatched is never touched
+(the first handback already settled the row); an OPEN addendum ingests
+nothing. Any other filename fails ("FAIL args"). An addendum is ingested
+ONCE: every non-OPEN addendum ingest records '<NN>-add<k>' on the state
+file's optional "- Addenda ingested:" line in ## Orchestrator log, in the
+same atomic write as its rows, and a second ingest of a listed addendum
+fails closed ("FAIL addendum: ... already ingested"), --check included.
+
 Fail-closed: on a malformed handback, or a Delta row it cannot apply
 unambiguously, it prints "FAIL <check>: <detail>" lines and exits 1 WITHOUT
 writing anything -- the state write is atomic (tempfile + os.replace) and
@@ -65,14 +83,20 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from handback_validation import (  # noqa: E402
     Delta,
+    addendum_first_failures,
+    addendum_link_line_failures,
+    addenda_ingested,
     cells,
+    delta_has_content,
     first_cell,
     is_header_row,
     is_separator_row,
     parse_delta,
+    parse_handback_name,
     parse_observations,
     parse_scope_changes,
     ID_FIND_RE,
+    ADDENDA_PREFIX,
     ID_RE,
     OBSERVATION_RE,
     OBSERVATION_TAGS,
@@ -299,6 +323,28 @@ def established_level(lines):
     return rows, len(section_text.encode("utf-8"))
 
 
+def mark_addendum_ingested(lines, name):
+    """Record `name` ('<NN>-add<k>') on the '- Addenda ingested:' line of
+    ## Orchestrator log, appending to the line when present, else inserting
+    it after the machine-read lines at the top of the log. The caller has
+    already refused a name that is listed or a line that does not parse."""
+    lines = list(lines)
+    done, index = addenda_ingested(lines)
+    if index is not None:
+        lines[index] = "{0} {1}".format(ADDENDA_PREFIX, ", ".join(done + [name]))
+        return lines
+    bounds = section_bounds(lines, LOG_HEADING)
+    at = bounds[1] if bounds is not None else len(lines)
+    if bounds is not None:
+        for i in range(bounds[0], bounds[1]):
+            stripped = lines[i].strip()
+            if stripped.startswith(("- Incarnations:", "- Next row ID:",
+                                    "- Last code review:")):
+                at = i + 1
+    lines.insert(at, "{0} {1}".format(ADDENDA_PREFIX, name))
+    return lines
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Ingest a session handback into the plan's state file."
@@ -331,11 +377,13 @@ def main(argv=None):
             "FAIL args: state filename is not <plan>_state.md: {0}".format(
                 os.path.basename(args.state))
         )
-    session = os.path.splitext(os.path.basename(args.handback))[0]
-    if not re.match(r"^\d{2,}$", session):
+    parsed_name = parse_handback_name(os.path.basename(args.handback))
+    session, addendum = (parsed_name if parsed_name is not None
+                         else (None, None))
+    if parsed_name is None:
         failures.append(
-            "FAIL args: handback filename is not <NN>.md: {0}".format(
-                os.path.basename(args.handback))
+            "FAIL args: handback filename is not <NN>.md or "
+            "<NN>-add<k>.md: {0}".format(os.path.basename(args.handback))
         )
 
     try:
@@ -371,11 +419,56 @@ def main(argv=None):
             print(line)
         return 1
 
+    if status == "OPEN" and addendum is not None:
+        print("OK: addendum {0} is still OPEN -- extra work not finished; "
+              "nothing ingested.".format(args.handback))
+        return 0
     if status == "OPEN":
         print("OK: handback {0} is still OPEN -- a stub never advanced; "
               "nothing ingested. An OPEN stub on a returned session is "
               "positive evidence the session died.".format(args.handback))
         return 0
+
+    if addendum is not None:
+        # The link check reads ONLY the first handback's Status line; its
+        # sections were ingested once and are never read again (E030).
+        first_path = os.path.join(
+            os.path.dirname(os.path.abspath(args.handback)),
+            "{0}.md".format(session))
+        try:
+            with open(first_path, "r", encoding="utf-8") as f:
+                first_text = f.read()
+        except OSError:
+            first_text = None
+        for problem in addendum_link_line_failures(hb_text, args.handback):
+            failures.append("FAIL addendum: {0}".format(problem))
+        # The first handback must exist and be finalized -- except for an
+        # ABANDONED addendum with no Delta content (the three-line abandon,
+        # code review 02 finding 2): there it is a warning. One WITH Delta
+        # content fails as for PARTIAL, or its rows could land twice or for
+        # a session never ingested (code review 03 finding 1). The Stop hook
+        # blocks the same cases, so it never allows what this refuses.
+        relaxed = status == "ABANDONED" and not delta_has_content(hb_text)
+        for problem in addendum_first_failures(args.handback, first_text):
+            if relaxed:
+                warnings.append("WARN addendum: {0}".format(problem))
+            else:
+                failures.append("FAIL addendum: {0}".format(problem))
+        # Ingested once (code review 01 finding 1): the state file's
+        # '- Addenda ingested:' log line lists every addendum already
+        # applied; a listed one is refused, state untouched.
+        addendum_name = "{0}-add{1}".format(session, addendum)
+        done, _ = addenda_ingested(state_text.splitlines())
+        if done is None:
+            failures.append(
+                "FAIL addendum: the state file's '{0}' line does not parse, "
+                "so a second ingest cannot be ruled out; fix that line "
+                "first".format(ADDENDA_PREFIX))
+        elif addendum_name in done:
+            failures.append(
+                "FAIL addendum: {0} is already ingested (listed on the state "
+                "file's '{1}' line) -- ingesting it again would stamp its "
+                "ADD rows twice".format(addendum_name, ADDENDA_PREFIX))
 
     delta_bounds = section_bounds(hb_lines, DELTA_HEADING)
     obs_bounds = section_bounds(hb_lines, OBSERVATIONS_HEADING)
@@ -414,7 +507,13 @@ def main(argv=None):
         state_lines, applied = apply_established(
             state_lines, delta, failures, flags, warnings)
     dispatched_note = ""
-    if not failures:
+    if addendum is not None:
+        dispatched_note = ("untouched (addendum {0}; the first handback "
+                           "already settled the row)".format(addendum))
+        if not failures:
+            state_lines = mark_addendum_ingested(
+                state_lines, "{0}-add{1}".format(session, addendum))
+    elif not failures:
         state_lines, dispatched_note = update_dispatched(
             state_lines, session, status, date, warnings)
 
@@ -468,8 +567,10 @@ def main(argv=None):
         for quote, overrides, effect in scope_changes:
             print('  - "{0}" | overrides: {1} | {2}'.format(
                 quote, overrides, effect))
-    print("OK{0}: ingested {1} (Status: {2})".format(
-        mode, args.handback, status))
+    print("OK{0}: ingested {1} (Status: {2}{3})".format(
+        mode, args.handback, status,
+        "" if addendum is None else "; addendum {0} to {1}.md".format(
+            addendum, session)))
     print("Added: {0}".format(
         ", ".join(applied["added"]) or "none"))
     print("Changed: {0}".format(", ".join(applied["changed"]) or "none"))

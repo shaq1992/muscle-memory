@@ -620,3 +620,63 @@ class TestBodyChecks(AssembleDispatchEnv):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TestOrchestratorSessionField(AssembleDispatchEnv):
+    """Scope item 4: the dispatch names the orchestrator's session, so a
+    finished session can message it. Optional; absent means today's prompt."""
+
+    FIELD = "- **Orchestrator session:** "
+
+    def test_without_flag_prompt_has_no_field(self):
+        # Prevents: every existing dispatch changing shape (E004) -- a prompt
+        # assembled without the flag must carry no Orchestrator session line,
+        # so its bytes and hash are exactly what they were before the field.
+        r = self.run_assembler()
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        text = self.prompt_path.read_text(encoding="utf-8")
+        self.assertNotIn("Orchestrator session", text)
+        self.assertIn(
+            "- **Accumulation branch:** integration/{0}\n"
+            "- **Rows this session must obey:**\n".format(PLAN_NAME),
+            text,
+        )
+
+    def test_flag_emits_bare_field_before_rows(self):
+        # Prevents: a finished session having no address to message -- the
+        # field must sit inside the block, after Accumulation branch and
+        # before Rows, as a bare value on its own line.
+        r = self.run_assembler(
+            extra=["--orchestrator-session", "example-plan_orch_1"])
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        text = self.prompt_path.read_text(encoding="utf-8")
+        self.assertIn(
+            "- **Accumulation branch:** integration/{0}\n"
+            "{1}example-plan_orch_1\n"
+            "- **Rows this session must obey:**\n".format(
+                PLAN_NAME, self.FIELD),
+            text,
+        )
+        manifest = json.loads(self.manifest_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            {"plan_name", "session_number", "row_ids", "accumulation_branch",
+             "prompt_path", "prompt_sha256"},
+            set(manifest),
+            "the manifest key set is the receipt contract; the field must "
+            "not change it",
+        )
+        digest = hashlib.sha256(self.prompt_path.read_bytes()).hexdigest()
+        self.assertEqual(digest, manifest["prompt_sha256"])
+
+    def test_invalid_value_writes_nothing(self):
+        # Prevents: an unusable address (empty, padded, multi-line, or past
+        # SendMessage's 300-character limit) baked into a hashed prompt the
+        # session cannot fix.
+        for value in ["", "   ", " orch", "orch\nx", "x" * 301]:
+            with self.subTest(value=value):
+                r = self.run_assembler(
+                    extra=["--orchestrator-session={0}".format(value)])
+                self.assertEqual(1, r.returncode, r.stdout + r.stderr)
+                self.assertIn("--orchestrator-session", r.stdout)
+                self.assertFalse(self.prompt_path.exists())
+                self.assertFalse(self.manifest_path.exists())

@@ -165,8 +165,9 @@ A short (~15 line) tour, novice-appropriate:
   session and paste it into `/grill_and_implement` -- or into `/orchestrated_grill` if
   it is a requirements-grilling dispatch (its `## Orchestration` block carries a
   `Requirements doc:` field; its first line under the title is `/orchestrated_grill`)
-  -> the session does the work and writes a handback -> back in the orchestrator, it
-  ingests the handback and proposes the next session -> repeat. Implementation
+  -> the session does the work and writes a handback -> back in the orchestrator
+  (told by you, or by the session's own one-line message when the dispatch named the
+  orchestrator's session), it ingests the handback and proposes the next session -> repeat. Implementation
   sessions merge into the plan's accumulation branch (`integration/<plan_name>` by
   default) and open no PR of their own onto it (only an onward PR the prompt or a
   handed row directs, e.g. onto a deploy branch, which you merge in that session with
@@ -184,6 +185,12 @@ A short (~15 line) tour, novice-appropriate:
   ends in a PR you merge, and yields a stakeholder-readable spec.
 - **The quick lane:** `/grill_and_implement <slug> <task>` on its own, for tasks too
   small for a plan; it opens its own PR.
+- **The status line:** the row(s) under the prompt are the harness's
+  (`.claude/hooks/statusline.py`): model and effort, a green / yellow / red
+  context-fill bar, cache share, session cost, branch with `*` for uncommitted
+  changes, and while a plan runs its name, session number and status, with
+  "handback waiting" when a finished session's handback is ready to ingest. If you
+  already had your own status line, bootstrap kept it (Step 3 says which).
 - **Where to read more:** README.md (pitch + install paths) -> harness/INSTALL.md
   (install detail) -> harness/USER_MANUAL.md (deep reference).
 
@@ -196,6 +203,7 @@ A short (~15 line) tour, novice-appropriate:
    (do not re-print the full warning).
 2. Read `.claude/VERSION` and close with the install report:
    "harness v<VERSION> installed" -- plus the tier (clone/zip), the interpreter
-   wired into the hooks, preferences.md state (elicited / kept / placeholders),
+   wired into the hooks, the status line (added / refreshed / existing status line
+   kept, from bootstrap's report), preferences.md state (elicited / kept / placeholders),
    CLAUDE.md state, and the suggested first step: run `/orchestrator <plan_name>`
    when ready to start your first piece of work.

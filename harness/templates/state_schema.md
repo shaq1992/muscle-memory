@@ -326,6 +326,25 @@ forms:
   counter's ONE home; it lives here, not in the table, so that no trim of the
   table can lose it and cause an ID to be reissued.
 
+Two more lines are OPTIONAL and machine-read, in these exact forms:
+
+- `- Last code review: <none or commit sha>; sessions since: <N>` -- the
+  code-review cadence record (`commands/orchestrator.md` Step 9 "Code review
+  cadence" and Step 12): the accumulation-branch commit the last built-in
+  `/code-review` covered up to (`none` before the first), and how many
+  code-merging sessions were ingested since. Seeded at init as `none;
+  sessions since: 0`; updated in place. A state file without it is valid
+  (older plans: the orchestrator adds it at its next ingest); when present
+  it must parse and appear once (`validate_state.py` check 6). The sha is
+  7 to 64 hex characters (64 in a repo using SHA-256 object IDs).
+- `- Addenda ingested: <NN>-add<k>[, <NN>-add<k>...]` -- every addendum
+  handback `ingest_handback.py` has applied, written by that script in the
+  same atomic write as the addendum's rows, never by hand. A second ingest of
+  a listed addendum is refused, so its rows are never stamped twice
+  (`handback_schema.md` "Addendum handbacks"). Absent until the first
+  addendum ingest; when present it must parse and appear once
+  (`validate_state.py` check 7).
+
 The remaining lines are free-form dated notes, one per event, newest last:
 
 - trims performed, each naming the archive path the trimmed rows went to
@@ -334,7 +353,7 @@ The remaining lines are free-form dated notes, one per event, newest last:
   counter corrections).
 
 The section is append-and-update only: notes are appended, the two required
-lines are updated in place, and nothing here is ever trimmed -- it is the
+lines (and the optional code-review line) are updated in place, and nothing here is ever trimmed -- it is the
 record trims themselves are recorded in.
 
 ## Terminal status

@@ -796,3 +796,166 @@ class TestManualCheckMode(HandbackHookEnv):
         r = self.run_check(str(self.handback_path))
         self.assertEqual(0, r.returncode, r.stdout + r.stderr)
         self.assertIn("OK", r.stdout)
+
+
+class TestAddendumHandback(HandbackHookEnv):
+    """Scope item 4 (E030): extra work after a send goes in <NN>-add<k>.md.
+    The session re-points its marker at the addendum; the hook checks it
+    like a handback, plus its link to the first one."""
+
+    def setUp(self):
+        super(TestAddendumHandback, self).setUp()
+        self.addendum_rel = (
+            "docs/orchestration/{0}/handbacks/{1:02d}-add1.md".format(
+                PLAN_NAME, SESSION_NUMBER))
+        self.addendum_path = self.proj / self.addendum_rel
+        self.write_handback(ID_RECEIPT_COMPLETE)  # the first, already sent
+        self.write_manifest()
+
+    def addendum(self, link=True):
+        text = ID_RECEIPT_COMPLETE
+        if link:
+            text = text.replace(
+                "Status: COMPLETE\n",
+                "Status: COMPLETE\nAddendum to: {0}\n".format(
+                    self.handback_rel), 1)
+        self.addendum_path.write_text(text, encoding="utf-8")
+
+    def test_valid_addendum_allows_and_removes_marker(self):
+        # Prevents: the hook blocking a valid addendum -- its receipt is the
+        # first handback's, verified against the same dispatch manifest.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.addendum()
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())
+
+    def test_unlinked_addendum_blocks(self):
+        # Prevents: an addendum with no link to the first handback passing
+        # the session's close, only to fail later at ingest.
+        self.write_marker(handback_path=self.addendum_rel)
+        self.addendum(link=False)
+        self.assert_blocked("Addendum to:")
+
+    def test_check_receipt_derives_base_manifest_for_addendum(self):
+        # Prevents: the orchestrator's lock-(b) receipt check failing on
+        # every addendum by looking for dispatches/07-add1.json.
+        self.addendum()
+        r = subprocess.run(
+            [sys.executable, str(self.hook_copy), "--check-receipt",
+             str(self.addendum_path)],
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertIn("07.json", r.stdout)
+
+
+class TestAbandonedAddendum(TestAddendumHandback):
+    """Code review 01 finding 2 (E042): an ABANDONED addendum passed the
+    Stop hook without its link check, then failed ingest with 'no Addendum
+    to: line' after the session had already ended. The hook now checks the
+    link for an ABANDONED addendum too, and its block message for an
+    addendum states a three-line minimum that carries the link."""
+
+    def three_liner(self, link=True):
+        lines = ["Status: ABANDONED"]
+        if link:
+            lines.append("Addendum to: {0}".format(self.handback_rel))
+        lines += ["", "Stopped on the user's word; nothing more changed.", ""]
+        self.addendum_path.write_text("\n".join(lines), encoding="utf-8")
+
+    def test_abandoned_addendum_without_link_blocks(self):
+        # Prevents: the hook allowing the stop and removing the marker for an
+        # addendum the ingest will reject.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.three_liner(link=False)
+        reason = self.assert_blocked("Addendum to:")
+        self.assertTrue(marker.exists(), "a block must keep the marker")
+        # The minimum shown names the real first handback, so a blocked
+        # session can copy it without guessing.
+        self.assertIn("Status: ABANDONED\nAddendum to: {0}\n".format(
+            self.handback_rel), reason)
+
+    def test_abandoned_addendum_three_lines_allows(self):
+        # Prevents: the fix raising the abandon cost past about three lines.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.three_liner()
+        body = [ln for ln in self.addendum_path.read_text(
+            encoding="utf-8").splitlines() if ln.strip()]
+        self.assertLessEqual(len(body), 3)
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())
+
+    def test_abandoned_addendum_needs_no_receipt_or_sections(self):
+        # Prevents: the ABANDONED addendum path picking up the PARTIAL /
+        # COMPLETE checks (receipt, sections) along with the link check.
+        self.write_manifest(sha="f" * 64)  # a receipt would now mismatch
+        self.write_marker(handback_path=self.addendum_rel)
+        self.three_liner()
+        self.assert_allowed_stop()
+
+    def test_abandoned_addendum_allows_when_first_missing(self):
+        # Code review 02 finding 2 (E052). Prevents: a session that cannot
+        # end at all because <NN>.md was moved away -- the abandon path must
+        # never depend on a file the session cannot fix.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.handback_path.unlink()
+        self.three_liner()
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())
+
+    def test_abandoned_addendum_blocks_when_first_open(self):
+        # Code review 03 finding 2 (E054). Prevents: a session ending on
+        # purpose while its reopened <NN>.md stays OPEN for good, which the
+        # orchestrator then reads as "died or still working". The session
+        # can fix this (it can write the file), so the hook blocks, and the
+        # message says exactly what to write in which file.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.write_handback("Status: OPEN\n")
+        self.three_liner()
+        reason = self.assert_blocked(self.handback_rel)
+        self.assertTrue(marker.exists(), "a block must keep the marker")
+        self.assertIn("OPEN", reason)
+        self.assertIn(ABANDON_MINIMUM, reason)
+
+    def test_abandoned_addendum_allows_once_first_finalized(self):
+        # Prevents: a block with no reachable exit -- giving the first
+        # handback the three-line minimum must let the same stop through.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.write_handback("Status: OPEN\n")
+        self.three_liner()
+        self.assert_blocked(self.handback_rel)
+        self.write_handback(ABANDON_MINIMUM)
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())
+
+    def test_abandoned_addendum_with_delta_blocks_when_first_missing(self):
+        # Code review 03 (E054), hook and ingest agree. Prevents: the hook
+        # allowing a stop, and removing the marker, for an abandoned
+        # addendum with Delta rows whose first handback is missing -- the
+        # ingest refuses that one, after the session is gone.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.handback_path.unlink()
+        self.addendum_path.write_text(
+            "Status: ABANDONED\nAddendum to: {0}\n\n## Delta\n\nADD\n\n"
+            "| - | Half-done fact. | `measured` | `fact` | - |\n".format(
+                self.handback_rel), encoding="utf-8")
+        reason = self.assert_blocked("## Delta")
+        self.assertTrue(marker.exists(), "a block must keep the marker")
+        self.assertIn("Status: ABANDONED\nAddendum to: {0}\n".format(
+            self.handback_rel), reason)
+
+    def test_abandoned_addendum_wrong_link_still_blocks(self):
+        # Prevents: the relaxation dropping the link-line check too, so the
+        # ingest refuses an addendum the hook let through.
+        self.write_marker(handback_path=self.addendum_rel)
+        self.addendum_path.write_text(
+            "Status: ABANDONED\nAddendum to: docs/orchestration/{0}/"
+            "handbacks/99.md\n\nStopped.\n".format(PLAN_NAME),
+            encoding="utf-8")
+        self.assert_blocked("{0:02d}.md".format(SESSION_NUMBER))
+
+    def test_abandoned_first_handback_still_two_lines(self):
+        # Prevents: the link check leaking onto a first handback's abandon.
+        marker = self.write_marker()
+        self.write_handback(ABANDON_MINIMUM)
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())

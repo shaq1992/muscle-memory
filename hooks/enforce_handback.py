@@ -51,7 +51,17 @@ Checks, in order:
   3. OPEN -> ALLOW, keeping the marker so the checks still run once the
      status turns terminal;
   4. ABANDONED -> ALLOW and remove the marker. The abandon path must cost
-     about THREE LINES: a status field and one sentence;
+     about THREE LINES: a status field and one sentence. An ADDENDUM
+     (<NN>-add<k>.md) is the one exception that adds a line: its
+     "Addendum to:" LINE is checked even when ABANDONED -- present and
+     naming <NN>.md -- because the ingest checks it for every non-OPEN
+     status, so its minimum is the Status line, the link line and one
+     sentence, and a block for an addendum prints that three-line minimum
+     with the real link filled in. Only the line: the first handback's
+     existence or Status is never read on the abandon path, because a
+     session cannot fix a moved or reopened <NN>.md and the abandon path
+     must always be reachable (code review 02 finding 2; the ingest warns
+     instead of refusing for the same case);
   5. PARTIAL or COMPLETE -- the statuses that claim real work landed -- run
      every remaining check and report ALL failures in ONE block, so a session
      never learns about its defects one round-trip at a time:
@@ -72,6 +82,13 @@ Checks, in order:
        c. the "## Scope changes" line shape, the "## Delta" marker-block
           grammar and the "## Structural observations" line shape parse,
           with the SAME shared parsers the ingest runs.
+       d. ADDENDUM LINK: when the marker's handback_path is an addendum,
+          <NN>-add<k>.md (extra work after the session already reported;
+          the session re-points its marker there), its header must carry
+          "Addendum to:" naming <NN>.md, which must exist beside it with a
+          terminal Status (shared check: addendum_link_failures in
+          harness/scripts/handback_validation.py). Its receipt is the first
+          handback's, verified against the same <NN>.json manifest.
      A pass removes the marker.
 Every block message prints the abandon path's minimal content in full -- the
 Status line exactly, a blank line, then ONE sentence of the session's own
@@ -84,7 +101,8 @@ THE MANUAL MODE. `python3 hooks/enforce_handback.py --check-receipt
 <handback_path> [--manifest <manifest_path>]` runs check 5a's verification
 logic standalone -- same code, no Stop event, no marker. Absent --manifest
 the path is derived from the standard layout
-(.../<plan>/handbacks/<NN>.md -> .../<plan>/dispatches/<NN>.json). Unlike
+(.../<plan>/handbacks/<NN>.md, or an addendum <NN>-add<k>.md, ->
+.../<plan>/dispatches/<NN>.json). Unlike
 the hook path, a missing manifest FAILS here (exit 1): the manual caller is
 the orchestrator, the manifest's owner, for whom its absence is a real
 defect. Prints "OK: ..." exit 0, or "FAIL <check>: ..." lines exit 1.
@@ -130,6 +148,11 @@ SESSION_ID_UNSAFE_RE = re.compile(r"[^A-Za-z0-9_-]")
 sys.path.insert(0, os.path.join(CLAUDE_DIR, "harness", "scripts"))
 from handback_validation import (  # noqa: E402
     SCOPE_HEADING,
+    addendum_first_failures,
+    addendum_link_failures,
+    addendum_link_line_failures,
+    delta_has_content,
+    parse_handback_name,
     parse_delta,
     parse_observations,
     parse_scope_changes,
@@ -192,10 +215,47 @@ def _allow():
     sys.exit(0)
 
 
-def _block(reason):
-    full = "{0}\n\nThe MINIMAL content that unblocks this: the Status line exactly, a blank line, then ONE sentence of your own saying why you stopped -- for example:\n\n{1}".format(
-        reason, ABANDON_MINIMUM
-    )
+def _addendum_first(handback_path):
+    """The first handback's path an addendum must name (same directory as
+    written in the marker), or None when handback_path is not an addendum."""
+    name = parse_handback_name(os.path.basename(handback_path or ""))
+    if name is None or name[1] is None:
+        return None
+    head = handback_path.replace("\\", "/").rsplit("/", 1)
+    first = "{0}.md".format(name[0])
+    return first if len(head) == 1 else "{0}/{1}".format(head[0], first)
+
+
+def _block(reason, handback_path=None):
+    first = _addendum_first(handback_path)
+    if first is None:
+        full = "{0}\n\nThe MINIMAL content that unblocks this: the Status line exactly, a blank line, then ONE sentence of your own saying why you stopped -- for example:\n\n{1}".format(
+            reason, ABANDON_MINIMUM
+        )
+    else:
+        # An addendum's abandon path keeps its link line, so the ingest
+        # accepts what the hook allowed (code review 01 finding 2).
+        minimum = ABANDON_MINIMUM.replace(
+            "Status: ABANDONED\n",
+            "Status: ABANDONED\nAddendum to: {0}\n".format(first), 1)
+        full = "{0}\n\nThe MINIMAL content that unblocks this addendum: the Status line exactly, the 'Addendum to:' line exactly, a blank line, then ONE sentence of your own saying why you stopped -- for example:\n\n{1}".format(
+            reason, minimum
+        )
+    print(json.dumps({"decision": "block", "reason": full}))
+    sys.exit(0)
+
+
+def _block_first_unfinished(reason, first):
+    """Block an ABANDONED addendum whose first handback exists but is not
+    terminal. The fix is in the FIRST handback, so the minimum shown is its
+    own, not the addendum's (code review 03 finding 2)."""
+    full = (
+        "{0}\n\nThe MINIMAL fix: give {1} a terminal Status line. Keep "
+        "what it holds and change its Status line to 'Status: PARTIAL', "
+        "'Status: COMPLETE' or 'Status: ABANDONED'; or, if it holds nothing "
+        "worth keeping, write it as the Status line exactly, a blank line, "
+        "then ONE sentence of your own saying why you stopped -- for "
+        "example:\n\n{2}".format(reason, first, ABANDON_MINIMUM))
     print(json.dumps({"decision": "block", "reason": full}))
     sys.exit(0)
 
@@ -278,9 +338,14 @@ def _verify_receipt(content, manifest):
     return failures
 
 
-def _terminal_failures(content, plan_name, session_number):
+def _terminal_failures(content, plan_name, session_number,
+                       handback_path=None):
     """Every PARTIAL / COMPLETE failure, in check order; empty means pass."""
     failures = []
+
+    # An addendum (<NN>-add<k>.md, extra work after the session already
+    # reported) must name its finalized first handback <NN>.md.
+    failures.extend(_addendum_link_failures(content, handback_path))
 
     manifest = _load_manifest(_manifest_path_for(plan_name, session_number))
     if manifest is not None:
@@ -345,6 +410,39 @@ def _terminal_failures(content, plan_name, session_number):
     return failures
 
 
+def _addendum_link_failures(content, handback_path):
+    """The addendum link check as one block-ready failure (a list of zero
+    or one string); empty for a first handback <NN>.md."""
+    name = parse_handback_name(os.path.basename(handback_path or ""))
+    if name is None or name[1] is None:
+        return []
+    first_text = _read_text(os.path.join(
+        os.path.dirname(handback_path), "{0}.md".format(name[0])))
+    link_failures = addendum_link_failures(content, handback_path, first_text)
+    if not link_failures:
+        return []
+    return [
+        "Addendum link check failed: {0}. Put 'Addendum to: <path "
+        "of the first handback>' on the line after 'Status:'.".format(
+            "; ".join(link_failures))]
+
+
+def _addendum_link_line_failures(content, handback_path):
+    """The abandon path's addendum check: the 'Addendum to:' line alone,
+    as one block-ready failure (a list of zero or one string); empty for a
+    first handback <NN>.md. Never reads the first handback."""
+    name = parse_handback_name(os.path.basename(handback_path or ""))
+    if name is None or name[1] is None:
+        return []
+    link_failures = addendum_link_line_failures(content, handback_path)
+    if not link_failures:
+        return []
+    return [
+        "Addendum link check failed: {0}. Put 'Addendum to: <path "
+        "of the first handback>' on the line after 'Status:'.".format(
+            "; ".join(link_failures))]
+
+
 def _read_text(path):
     try:
         with open(path, "r", encoding="utf-8") as f:
@@ -387,16 +485,14 @@ def main():
             "orchestrated session's handback is its whole durable output; "
             "write the file before stopping.".format(
                 handback_path, plan_name, session_number
-            )
-        )
+            ), handback_path)
         return
 
     content = _read_text(resolved_path)
     if content is None:
         _block(
             "Handback at {0} could not be read. Fix the file before "
-            "stopping.".format(handback_path)
-        )
+            "stopping.".format(handback_path), handback_path)
         return
 
     match = STATUS_RE.search(content)
@@ -406,8 +502,7 @@ def main():
             "first part of a handback is the header -- a 'Status:' line "
             "carrying one of {1}.".format(
                 handback_path, " / ".join(STATUS_VOCABULARY)
-            )
-        )
+            ), handback_path)
         return
 
     status = match.group(1)
@@ -416,8 +511,7 @@ def main():
             "Handback schema check failed: {0} carries 'Status: {1}', which "
             "is outside the closed vocabulary {2} (case-sensitive).".format(
                 handback_path, status, " / ".join(STATUS_VOCABULARY)
-            )
-        )
+            ), handback_path)
         return
 
     if status == "OPEN":
@@ -426,8 +520,57 @@ def main():
         _allow()
         return
 
+    if status == "ABANDONED":
+        # The abandon path skips every PARTIAL / COMPLETE check, but an
+        # addendum still needs its link LINE: the ingest checks it for every
+        # non-OPEN status (code review 01 finding 2).
+        link_failures = _addendum_link_line_failures(content, resolved_path)
+        if link_failures:
+            _block(
+                "Handback check failed: {0} is 'Status: ABANDONED', and an "
+                "addendum, even abandoned, must name its first handback or "
+                "the ingest refuses it:\n\n- {1}".format(
+                    handback_path, link_failures[0]),
+                handback_path,
+            )
+            return
+        first = _addendum_first(handback_path)
+        if first is not None:
+            # The first handback <NN>.md (code review 03). MISSING: the
+            # session cannot fix that, so the three-line abandon passes --
+            # but not with '## Delta' content, which the ingest refuses
+            # without a finalized first handback. PRESENT but not terminal:
+            # the session can fix that, so block until it is finalized.
+            first_path = os.path.join(
+                os.path.dirname(resolved_path), os.path.basename(first))
+            if not os.path.isfile(first_path):
+                if delta_has_content(content):
+                    _block(
+                        "Handback check failed: {0} is an ABANDONED addendum "
+                        "with a '## Delta' section, and its first handback "
+                        "{1} is missing; the ingest refuses Delta rows "
+                        "without a finalized first handback. Remove the "
+                        "'## Delta' section, or restore {1}.".format(
+                            handback_path, first),
+                        handback_path,
+                    )
+                    return
+            else:
+                first_text = _read_text(first_path)
+                problems = addendum_first_failures(resolved_path, first_text)
+                if problems:
+                    _block_first_unfinished(
+                        "Handback check failed: {0} is 'Status: ABANDONED', "
+                        "but {1}. Left that way, the orchestrator reads "
+                        "{2} as a session that died or is still "
+                        "working.".format(handback_path, problems[0], first),
+                        first,
+                    )
+                    return
+
     if status in SECTIONED_STATUSES:
-        failures = _terminal_failures(content, plan_name, session_number)
+        failures = _terminal_failures(content, plan_name, session_number,
+                                      resolved_path)
         if failures:
             _block(
                 "Handback check failed: {0} is 'Status: {1}', and a handback "
@@ -437,7 +580,8 @@ def main():
                     handback_path,
                     status,
                     "\n".join("- {0}".format(f) for f in failures),
-                )
+                ),
+                handback_path,
             )
             return
 
@@ -446,12 +590,14 @@ def main():
 
 
 def _derive_manifest_from_handback(handback_path):
-    """.../<plan>/handbacks/<NN>.md -> .../<plan>/dispatches/<NN>.json."""
+    """.../<plan>/handbacks/<NN>.md (or an addendum <NN>-add<k>.md, which
+    shares its session's dispatch) -> .../<plan>/dispatches/<NN>.json."""
     directory, filename = os.path.split(handback_path)
     parent, leaf = os.path.split(directory)
-    if leaf != "handbacks" or not filename.endswith(".md"):
+    name = parse_handback_name(filename)
+    if leaf != "handbacks" or name is None:
         return None
-    return os.path.join(parent, "dispatches", filename[:-3] + ".json")
+    return os.path.join(parent, "dispatches", name[0] + ".json")
 
 
 def check_receipt_cli(argv):

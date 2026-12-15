@@ -18,6 +18,10 @@ writer for that file, and it is the orchestrator
 the orchestrator's dispatch record. Session numbers are monotonic and never
 reused, so a handback path is never reused either.
 
+An ADDENDUM for extra work after the session reported lives beside it as
+`<NN>-add<k>.md` (`k` = 1, 2, ...); see "Addendum handbacks" below. No other
+name is a handback: the ingest script refuses it.
+
 `<plan_name>` is the plan slug, normalized exactly once per the branch-model
 section of `harness/procedures/git_strategy.md`.
 
@@ -407,6 +411,92 @@ produce better handbacks -- it produces sessions that abandon silently, which
 is the exact failure the legible end states exist to eliminate.
 Treat any change that raises this cost as a defect in the change, not as a
 tightening of the standard.
+
+## Reopening, the report, and the frozen handback
+
+A terminal handback is not yet REPORTED. It is reported when the session
+messages the orchestrator (`Orchestrator session:` field present; the
+message and its preconditions are owned by Step 5 of
+`commands/grill_and_implement.md`, "Tell the orchestrator") or when the user
+tells the orchestrator it came back.
+
+- **More work asked before the report:** the session sets `Status:` back to
+  `OPEN`, records the ask under `## Scope changes`, re-arms its marker, works,
+  and finalizes again. An early terminal handback is never left standing as
+  the final word, so an ingest never takes an early, incomplete handback.
+- **Unless the session sent "Handback ready" itself, it cannot know** whether
+  the user already told the orchestrator by hand: no `Orchestrator session:`
+  field, a `PARTIAL` or `ABANDONED` close (those never send), or a send that
+  failed or was held. So before reopening it asks the user (AskUserQuestion):
+  reopen only on an explicit "not told yet"; when told, or not sure, it
+  writes an addendum instead -- an addendum is always safe, a reopened
+  handback that was already ingested feeds its rows in twice. The one
+  question-free reopen is the user's "More work" answer at the session's own
+  pre-send question, before any send; after a successful send the handback
+  is frozen (below). The question is owned by Step 5 of
+  `commands/grill_and_implement.md`; edit the two in lockstep.
+- **After the report, the handback is FROZEN:** never edited again, because
+  the orchestrator may already have ingested it. More work goes in an
+  addendum.
+
+## Addendum handbacks
+
+Extra work the user asks for after the session reported. It exists so a
+session normally causes ONE ingest, and later work never makes the
+orchestrator re-read or re-ingest the first handback.
+
+- **Path:** `docs/orchestration/<plan_name>/handbacks/<NN>-add<k>.md`, beside
+  the first handback `<NN>.md`; `k` is the next unused number from 1.
+- **Header:** the `Status` line (same vocabulary, same stub-first rule),
+  then the link line, then the read receipt COPIED VERBATIM from the first
+  handback:
+
+  ```
+  Status: OPEN | PARTIAL | ABANDONED | COMPLETE
+  Addendum to: docs/orchestration/<plan_name>/handbacks/<NN>.md
+
+  **Handed to this session (read receipt):**
+  - Rows: <same as the first handback>
+  - Prompt-SHA256: <same as the first handback>
+  ```
+
+  The receipt is the same because the dispatch is the same: it is verified
+  against the same manifest, `dispatches/<NN>.json`.
+- **Sections:** the same four, in the same grammar. `## Scope changes` holds
+  at least the user's ask that started the extra work; `## Delta` carries
+  ONLY the new rows (a CHANGE to a row the first handback added names the
+  ID the orchestrator stamped).
+- **Checks:** the Stop hook (the session re-points its marker at the
+  addendum; for every terminal Status, `ABANDONED` included) and
+  `ingest_handback.py` both require the `Addendum to:` line to
+  name `<NN>.md`. For `PARTIAL` and `COMPLETE` both also require that first
+  handback to exist with a terminal Status; only its Status line is read,
+  never its sections (shared checks: `addendum_link_line_failures` and
+  `addendum_first_failures` in `harness/scripts/handback_validation.py`).
+  For `ABANDONED` both relax only for an addendum with no `## Delta`
+  content (no section, or `none`): the ingest then turns a missing or
+  unfinalized first handback into a warning, not a refusal. With Delta
+  content both refuse as for `PARTIAL`, so its rows never land twice or for
+  a session never ingested. The hook allows a missing first handback for
+  the three-line abandon, and blocks an existing one that is not terminal,
+  since the session can still give it a terminal Status line (shared check:
+  `delta_has_content`).
+- **Ingest:** on its own, with the same command and the addendum's path; the
+  script never touches `## Dispatched` for an addendum (the first handback
+  settled that row), and an `OPEN` addendum ingests nothing.
+- **Ingested once:** each non-`OPEN` addendum ingest records `<NN>-add<k>` on
+  the state file's optional `- Addenda ingested:` log line, in the same write
+  as its rows; a second ingest of a listed addendum fails closed with the
+  state untouched (`--check` included), so its ADD rows are never stamped
+  twice.
+- **Abandoning an addendum** costs one line more than a first handback: the
+  `Status: ABANDONED` line, the `Addendum to:` line, and one sentence. The
+  Stop hook checks that line even when `ABANDONED`, because the ingest does.
+  A MISSING `<NN>.md` never blocks those three lines. A reopened `<NN>.md`
+  still `OPEN` does, with a message that says the fix: give `<NN>.md` a
+  terminal Status line (or write it as the three-line minimum), so a
+  session that ended on purpose never leaves it reading "died or still
+  working".
 
 ## What the handback replaces
 

@@ -568,3 +568,259 @@ class TestScopeChanges(IngestEnv):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+ADD_ROW = "| - | Addendum fact from extra work. | `measured` | `fact` | - |"
+FIRST_ROW = "| - | First handback fact. | `measured` | `fact` | - |"
+
+
+def addendum_text(status="COMPLETE", link=None, delta=None,
+                  scope='- "also do the extra thing" | overrides: prompt '
+                        'item 2 | extra work added after the send'):
+    """An addendum handback: Status, the Addendum to: link, the receipt
+    copied from the first handback, then the same four sections."""
+    if link is None:
+        link = "docs/orchestration/{0}/handbacks/{1}.md".format(PLAN, SESSION)
+    link_line = "" if link is False else "Addendum to: {0}\n".format(link)
+    if delta is None:
+        delta = "ADD\n\n" + ADD_ROW
+    return (
+        "Status: {0}\n{1}\n{2}\n"
+        "## Scope changes\n\n{3}\n\n"
+        "## Delta\n\n{4}\n\n"
+        "## For the next session\n\n- nothing more.\n\n"
+        "## Structural observations\n\nnone\n"
+    ).format(status, link_line, RECEIPT, scope, delta)
+
+
+class TestAddendumHandback(IngestEnv):
+    """Scope item 4 (E028, E030): extra work asked after a session already
+    reported goes in <NN>-add<k>.md, ingested on its own."""
+
+    def setUp(self):
+        super(TestAddendumHandback, self).setUp()
+        self.addendum = self.handbacks / "{0}-add1.md".format(SESSION)
+
+    def write_first(self, text=None):
+        self.handback.write_text(
+            text or handback_text(delta="ADD\n\n" + FIRST_ROW),
+            encoding="utf-8")
+
+    def run_addendum(self, text, *extra):
+        self.addendum.write_text(text, encoding="utf-8")
+        return subprocess.run(
+            [sys.executable, str(INGEST), "--state", str(self.state),
+             str(self.addendum), "--date", DATE] + list(extra),
+            capture_output=True, text=True, timeout=30,
+        )
+
+    def test_addendum_applies_rows_and_leaves_dispatched_alone(self):
+        # Prevents: an addendum being refused by the <NN>.md filename rule,
+        # or clearing / rewriting a ## Dispatched row it does not own.
+        self.write_first()
+        r = self.run_addendum(addendum_text())
+        self.assert_ok(r)
+        state = self.state_text()
+        self.assertIn("| E004 | Addendum fact from extra work.", state)
+        self.assertIn("- Next row ID: E005", state)
+        self.assertIn("| 03 | docs/prompts/x.md |", state,
+                      "an addendum must never touch ## Dispatched")
+        self.assertIn("addendum 1", r.stdout)
+        self.assertIn("extra work added after the send", r.stdout,
+                      "the addendum's scope change must surface first")
+
+    def test_second_ingest_reads_only_the_addendum(self):
+        # Prevents: a second ingest re-reading or re-applying the first
+        # handback (E030) -- after the first is ingested, its Delta is
+        # corrupted on disk; the addendum ingest must still pass and add
+        # only its own row.
+        self.write_first()
+        first = subprocess.run(
+            [sys.executable, str(INGEST), "--state", str(self.state),
+             str(self.handback), "--date", DATE],
+            capture_output=True, text=True, timeout=30)
+        self.assert_ok(first)
+        self.assertIn("| E004 | First handback fact.", self.state_text())
+        self.write_first(handback_text(
+            delta="| not | a | marker | block | row |"))
+        r = self.run_addendum(addendum_text())
+        self.assert_ok(r)
+        state = self.state_text()
+        self.assertIn("| E005 | Addendum fact from extra work.", state)
+        self.assertEqual(1, state.count("First handback fact."),
+                         "the first handback's row must not be re-applied")
+        self.assertIn("- Next row ID: E006", state)
+
+    def test_unlinked_or_early_addendum_fails_closed(self):
+        # Prevents: an orphan addendum, one pointing at another session's
+        # handback, or one written while the first handback is missing or
+        # still OPEN (an early, incomplete report -- E028) being ingested.
+        cases = [
+            ("no link line", addendum_text(link=False), True),
+            ("wrong target", addendum_text(
+                link="docs/orchestration/{0}/handbacks/02.md".format(PLAN)),
+             True),
+            ("first missing", addendum_text(), False),
+        ]
+        for label, text, write_first in cases:
+            with self.subTest(case=label):
+                if self.handback.exists():
+                    self.handback.unlink()
+                if write_first:
+                    self.write_first()
+                r = self.run_addendum(text)
+                self.assert_failed_untouched(r)
+                self.assertIn("FAIL addendum", r.stdout)
+        with self.subTest(case="first still OPEN"):
+            self.write_first(handback_text(status="OPEN"))
+            r = self.run_addendum(addendum_text())
+            self.assert_failed_untouched(r)
+            self.assertIn("FAIL addendum", r.stdout)
+            self.assertIn("OPEN", r.stdout)
+
+    def abandoned_addendum(self, link=None):
+        link = link or "docs/orchestration/{0}/handbacks/{1}.md".format(
+            PLAN, SESSION)
+        return "Status: ABANDONED\nAddendum to: {0}\n\nStopped.\n".format(link)
+
+    def test_abandoned_addendum_first_missing_or_open_ingests_with_warning(self):
+        # Code review 02 finding 2 (E052). Prevents: the ingest refusing an
+        # ABANDONED addendum the Stop hook allowed (the hook no longer reads
+        # the first handback on the abandon path), so the plan is stuck with
+        # an addendum no one can fix.
+        for label, first in (("missing", None), ("OPEN", "OPEN")):
+            with self.subTest(case=label):
+                if self.handback.exists():
+                    self.handback.unlink()
+                if first:
+                    self.write_first(handback_text(status=first))
+                self.addendum = self.handbacks / "{0}-add{1}.md".format(
+                    SESSION, 1 if first is None else 2)
+                r = self.run_addendum(self.abandoned_addendum())
+                self.assert_ok(r)
+                self.assertIn("WARN", r.stdout)
+                self.assertIn("{0}.md".format(SESSION), r.stdout)
+                self.assertNotIn("FAIL", r.stdout)
+
+    def test_abandoned_addendum_with_delta_first_missing_or_open_fails(self):
+        # Code review 03 finding 1 (E054). Prevents: an ABANDONED addendum's
+        # Delta rows being applied when its first handback is missing (rows
+        # for a session never ingested) or OPEN (the reopened first handback
+        # later ingested with the same work, so the rows land twice).
+        for label, first in (("missing", None), ("OPEN", "OPEN")):
+            with self.subTest(case=label):
+                if self.handback.exists():
+                    self.handback.unlink()
+                if first:
+                    self.write_first(handback_text(status=first))
+                r = self.run_addendum(addendum_text(status="ABANDONED"))
+                self.assert_failed_untouched(r)
+                self.assertIn("FAIL addendum", r.stdout)
+                self.assertIn("{0}.md".format(SESSION), r.stdout)
+
+    def test_abandoned_addendum_delta_none_first_missing_warns(self):
+        # Prevents: the fix treating a written-out '## Delta' holding only
+        # 'none' as rows, so a sectioned abandon is refused like one with rows.
+        r = self.run_addendum(addendum_text(status="ABANDONED", delta="none"))
+        self.assert_ok(r)
+        self.assertIn("WARN addendum", r.stdout)
+        self.assertNotIn("FAIL", r.stdout)
+
+    def test_abandoned_addendum_wrong_link_still_fails(self):
+        # Prevents: the relaxation dropping the link-line check, so an
+        # abandoned addendum naming another session's handback is accepted.
+        self.write_first()
+        r = self.run_addendum(self.abandoned_addendum(
+            link="docs/orchestration/{0}/handbacks/02.md".format(PLAN)))
+        self.assert_failed_untouched(r)
+        self.assertIn("FAIL addendum", r.stdout)
+
+    def test_partial_addendum_first_missing_still_fails(self):
+        # Prevents: the ABANDONED relaxation leaking onto PARTIAL, which
+        # carries rows and must wait for a finalized first handback.
+        r = self.run_addendum(addendum_text(status="PARTIAL"))
+        self.assert_failed_untouched(r)
+        self.assertIn("FAIL addendum", r.stdout)
+
+    def test_other_suffixes_still_fail_the_filename_rule(self):
+        # Prevents: loosening the <NN>.md rule beyond the one addendum
+        # shape -- a stray 03-extra.md is not a handback.
+        self.write_first()
+        stray = self.handbacks / "03-extra.md"
+        stray.write_text(addendum_text(), encoding="utf-8")
+        r = subprocess.run(
+            [sys.executable, str(INGEST), "--state", str(self.state),
+             str(stray), "--date", DATE],
+            capture_output=True, text=True, timeout=30)
+        self.assert_failed_untouched(r)
+        self.assertIn("FAIL args", r.stdout)
+
+
+class TestAddendumIngestedOnce(TestAddendumHandback):
+    """Code review 01 finding 1 (E042): an addendum ingested twice stamped
+    its ADD rows twice. The ingest now leaves a durable mark in the state
+    file's ## Orchestrator log -- '- Addenda ingested: <NN>-add<k>, ...' --
+    in the same atomic write, and refuses a second ingest of a marked one."""
+
+    def ingest_twice(self, *extra):
+        self.write_first()
+        first = self.run_addendum(addendum_text())
+        self.assert_ok(first)
+        after_first = self.state_text()
+        second = self.run_addendum(addendum_text(), *extra)
+        return after_first, second
+
+    def test_addendum_second_ingest_refused(self):
+        # Prevents: a held SendMessage arriving after the user already told
+        # the orchestrator by hand, so 03-add1.md is ingested twice and its
+        # row is stamped as both E004 and E005.
+        after_first, second = self.ingest_twice()
+        self.assertIn("- Addenda ingested: 03-add1", after_first,
+                      "the first ingest must leave the durable mark")
+        self.assertEqual(1, second.returncode, second.stdout)
+        self.assertIn("FAIL addendum", second.stdout)
+        self.assertIn("already ingested", second.stdout)
+        self.assertEqual(after_first, self.state_text(),
+                         "a refused second ingest must leave state untouched")
+        self.assertEqual(1, self.state_text().count("Addendum fact from extra"))
+
+    def test_addendum_second_ingest_refused_in_check_mode(self):
+        # Prevents: --check printing OK for an already-ingested addendum, so
+        # the session's own check and the orchestrator's lock (b) pass it.
+        after_first, second = self.ingest_twice("--check")
+        self.assertEqual(1, second.returncode, second.stdout)
+        self.assertIn("already ingested", second.stdout)
+        self.assertEqual(after_first, self.state_text())
+
+    def test_addendum_ingest_appends_to_existing_mark(self):
+        # Prevents: a second, different addendum overwriting the mark (so the
+        # first could be ingested again) or writing a second mark line.
+        self.write_first()
+        self.assert_ok(self.run_addendum(addendum_text()))
+        add2 = self.handbacks / "{0}-add2.md".format(SESSION)
+        add2.write_text(addendum_text(), encoding="utf-8")
+        r = subprocess.run(
+            [sys.executable, str(INGEST), "--state", str(self.state),
+             str(add2), "--date", DATE],
+            capture_output=True, text=True, timeout=30)
+        self.assert_ok(r)
+        state = self.state_text()
+        self.assertEqual(1, state.count("- Addenda ingested:"))
+        self.assertIn("- Addenda ingested: 03-add1, 03-add2", state)
+
+    def test_abandoned_addendum_is_marked_too(self):
+        # Prevents: an ABANDONED addendum (no rows) being re-ingestable --
+        # every non-OPEN addendum ingest is marked.
+        self.write_first()
+        text = ("Status: ABANDONED\nAddendum to: docs/orchestration/{0}/"
+                "handbacks/{1}.md\n\nStopped; nothing more was "
+                "changed.\n").format(PLAN, SESSION)
+        self.assert_ok(self.run_addendum(text))
+        self.assertIn("- Addenda ingested: 03-add1", self.state_text())
+        self.assertEqual(1, self.run_addendum(text).returncode)
+
+    def test_first_handback_ingest_never_writes_the_mark(self):
+        # Prevents: the mark appearing for a plain <NN>.md ingest.
+        r = self.run_ingest(handback_text(delta="ADD\n\n" + FIRST_ROW))
+        self.assert_ok(r)
+        self.assertNotIn("Addenda ingested", self.state_text())

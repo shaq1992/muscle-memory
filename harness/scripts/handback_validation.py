@@ -87,6 +87,43 @@ LOG_HEADING = "## Orchestrator log"
 NEXT_ID_RE = re.compile(r"^- Next row ID: E(\d{3})\s*$")
 ID_MAX = 999
 
+# The OPTIONAL code-review record in ## Orchestrator log (state_schema.md):
+# the last reviewed commit on the accumulation branch (or "none") and the
+# count of code-merging sessions ingested since. Absent is valid (older
+# state files); present, it must parse and appear once.
+CODE_REVIEW_PREFIX = "- Last code review:"
+CODE_REVIEW_RE = re.compile(
+    r"^- Last code review: (none|[0-9a-f]{7,64}); sessions since: (\d+)\s*$"
+)
+
+# The OPTIONAL addenda record in ## Orchestrator log (state_schema.md): every
+# addendum handback ingest_handback.py has applied, by name, written in the
+# same atomic state write as its rows. A second ingest of a listed addendum
+# is refused, so its ADD rows are never stamped twice. Absent is valid.
+ADDENDA_PREFIX = "- Addenda ingested:"
+ADDENDUM_NAME_PATTERN = r"\d{2,}-add[1-9]\d*"
+ADDENDA_RE = re.compile(
+    r"^- Addenda ingested: ({0}(?:, {0})*)\s*$".format(ADDENDUM_NAME_PATTERN)
+)
+
+
+def addenda_ingested(lines):
+    """(names, index) of the '- Addenda ingested:' line in ## Orchestrator
+    log: names is the list of '<NN>-add<k>' entries, index the line's index
+    in `lines`. ([], None) when the line is absent. A malformed line yields
+    (None, index) -- the caller fails closed."""
+    bounds = section_bounds(lines, LOG_HEADING)
+    if bounds is None:
+        return [], None
+    for i in range(bounds[0], bounds[1]):
+        stripped = lines[i].strip()
+        if stripped.startswith(ADDENDA_PREFIX):
+            m = ADDENDA_RE.match(stripped)
+            if m is None:
+                return None, i
+            return m.group(1).split(", "), i
+    return [], None
+
 
 def fmt_id(n):
     return "E{0:03d}".format(n)
@@ -107,6 +144,19 @@ def section_bounds(lines, heading):
             end = j
             break
     return start, end
+
+
+def delta_has_content(text):
+    """True when the handback text has a '## Delta' section holding anything
+    but 'none'. An ABANDONED addendum without this is the three-line abandon
+    and carries nothing to apply twice; with it, its first handback must be
+    finalized first, in the Stop hook and the ingest alike (code review 03)."""
+    lines = text.splitlines()
+    bounds = section_bounds(lines, "## Delta")
+    if bounds is None:
+        return False
+    body = [ln.strip() for ln in lines[bounds[0]:bounds[1]] if ln.strip()]
+    return bool(body) and body != ["none"]
 
 
 def normalized(statement):
@@ -279,6 +329,84 @@ def parse_scope_changes(body_lines, failures):
     return out
 
 
+# Addendum handbacks (scope item 4; shape owned by handback_schema.md
+# "Addendum handbacks"): extra work asked after a session already reported
+# goes in <NN>-add<k>.md beside the first handback <NN>.md, and carries an
+# "Addendum to: <path of <NN>.md>" line in its header.
+HANDBACK_NAME_RE = re.compile(r"^(\d{2,})(?:-add([1-9]\d*))?\.md$")
+ADDENDUM_LINK_RE = re.compile(r"^Addendum to:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
+FIRST_STATUS_RE = re.compile(r"^Status:[ \t]*(\S+)[ \t]*$", re.MULTILINE)
+TERMINAL_STATUSES = ("PARTIAL", "ABANDONED", "COMPLETE")
+
+
+def parse_handback_name(filename):
+    """(session, addendum_k) for '<NN>.md' -> ('NN', None) or
+    '<NN>-add<k>.md' -> ('NN', k); None for any other name."""
+    m = HANDBACK_NAME_RE.match(filename)
+    if m is None:
+        return None
+    return m.group(1), (int(m.group(2)) if m.group(2) else None)
+
+
+def addendum_link_line_failures(content, addendum_path):
+    """Failures of an addendum's 'Addendum to:' LINE alone: present, and
+    naming this session's <NN>.md. Never reads the first handback -- the
+    whole check for an ABANDONED addendum, whose abandon path must not
+    depend on a file the session cannot fix (code review 02 finding 2)."""
+    failures = []
+    name = parse_handback_name(addendum_path.replace("\\", "/").rsplit("/", 1)[-1])
+    if name is None or name[1] is None:
+        return ["{0} is not an <NN>-add<k>.md addendum".format(addendum_path)]
+    first_name = "{0}.md".format(name[0])
+    m = ADDENDUM_LINK_RE.search(content)
+    if m is None:
+        failures.append(
+            "no 'Addendum to:' line -- an addendum names its first handback "
+            "in its header, e.g. 'Addendum to: docs/orchestration/<plan>/"
+            "handbacks/{0}'".format(first_name))
+    elif m.group(1).replace("\\", "/").rsplit("/", 1)[-1] != first_name:
+        failures.append(
+            "'Addendum to: {0}' must name this session's first handback, "
+            "{1}".format(m.group(1), first_name))
+    return failures
+
+
+def addendum_first_failures(addendum_path, first_text):
+    """Failures of the first handback an addendum links to: it must exist
+    beside the addendum with a terminal Status. Only its Status line is
+    looked at -- never its sections."""
+    failures = []
+    name = parse_handback_name(addendum_path.replace("\\", "/").rsplit("/", 1)[-1])
+    if name is None or name[1] is None:
+        return []
+    first_name = "{0}.md".format(name[0])
+    if first_text is None:
+        failures.append(
+            "the first handback {0} is missing beside the addendum".format(
+                first_name))
+    else:
+        s = FIRST_STATUS_RE.search(first_text)
+        status = s.group(1) if s else None
+        if status not in TERMINAL_STATUSES:
+            failures.append(
+                "the first handback {0} is {1}, not finalized -- while it is "
+                "still OPEN, extra work goes into it, not into an "
+                "addendum".format(first_name, status or "without a Status"))
+    return failures
+
+
+def addendum_link_failures(content, addendum_path, first_text):
+    """Failures of an addendum's link to its first handback, as plain
+    sentences (the caller prefixes them): the link line, then the first
+    handback itself.
+
+    content: the addendum's text. addendum_path: its path (only the
+    directory and the session number are used). first_text: the text of
+    <NN>.md in the same directory, or None when it cannot be read."""
+    return (addendum_link_line_failures(content, addendum_path)
+            + addendum_first_failures(addendum_path, first_text))
+
+
 def check_state_structure(lines):
     """Structure-check an orchestration state file, PURELY.
 
@@ -297,7 +425,13 @@ def check_state_structure(lines):
       4. the '- Next row ID: E<NNN>' counter in ## Orchestrator log parses
          and exceeds the highest E-ID in ## Established;
       5. every data row in ## Established and ## Open is pipe-clean (splits
-         into exactly 5 cells -- more signals an embedded literal pipe).
+         into exactly 5 cells -- more signals an embedded literal pipe);
+      6. the OPTIONAL '- Last code review: <none or sha>; sessions since:
+         <N>' line in ## Orchestrator log, when present, parses and appears
+         once (absent is valid: older state files predate it);
+      7. the OPTIONAL '- Addenda ingested: <NN>-add<k>, ...' line in
+         ## Orchestrator log, when present, parses and appears once (absent
+         is valid; ingest_handback.py writes it).
     """
     failures = []
 
@@ -420,6 +554,46 @@ def check_state_structure(lines):
                     "5) -- a literal pipe in cell text breaks the row shape; "
                     "use a slash or 'or' instead: {2!r}".format(
                         heading, n, s[:80])
+                )
+
+    # (6) Optional code-review record: parses and appears at most once.
+    if log_bounds is not None:
+        review_lines = [
+            lines[i].strip() for i in range(log_bounds[0], log_bounds[1])
+            if lines[i].strip().startswith(CODE_REVIEW_PREFIX)
+        ]
+        if len(review_lines) > 1:
+            failures.append(
+                "FAIL state: '{0}' appears {1} times in {2} (at most "
+                "once)".format(CODE_REVIEW_PREFIX, len(review_lines),
+                               LOG_HEADING)
+            )
+        for line in review_lines:
+            if not CODE_REVIEW_RE.match(line):
+                failures.append(
+                    "FAIL state: unparseable '{0}' line in {1} -- expected "
+                    "'{0} <none or commit sha>; sessions since: <N>': "
+                    "{2!r}".format(CODE_REVIEW_PREFIX, LOG_HEADING, line[:80])
+                )
+
+    # (7) Optional addenda record: parses and appears at most once.
+    if log_bounds is not None:
+        addenda_lines = [
+            lines[i].strip() for i in range(log_bounds[0], log_bounds[1])
+            if lines[i].strip().startswith(ADDENDA_PREFIX)
+        ]
+        if len(addenda_lines) > 1:
+            failures.append(
+                "FAIL state: '{0}' appears {1} times in {2} (at most "
+                "once)".format(ADDENDA_PREFIX, len(addenda_lines),
+                               LOG_HEADING)
+            )
+        for line in addenda_lines:
+            if not ADDENDA_RE.match(line):
+                failures.append(
+                    "FAIL state: unparseable '{0}' line in {1} -- expected "
+                    "'{0} <NN>-add<k>[, <NN>-add<k>...]': {2!r}".format(
+                        ADDENDA_PREFIX, LOG_HEADING, line[:80])
                 )
 
     return failures

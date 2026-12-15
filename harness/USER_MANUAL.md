@@ -34,7 +34,8 @@ self-improver flow (or upstream releases):
   hooks/          -- deterministic hooks: git_guardrails.py, enforce_phase_closing.py,
                      enforce_handback.py, enforce_grill_handback.py,
                      arm_handback_marker.py, enforce_orchestrator_isolation.py,
-                     protect_secrets.py
+                     protect_secrets.py; plus statusline.py, the status line
+                     command (not a hook, but run by Claude Code the same way)
   harness/        -- read-only-in-daily-use machinery
     USER_MANUAL.md         -- this file
     INSTALL.md             -- recipient install guide (clone or zip, then /on_board)
@@ -42,6 +43,10 @@ self-improver flow (or upstream releases):
     procedures/            -- git_strategy, closing_sequence, monitoring,
                               verification_cases, self_improvement, precedence,
                               comms, sim_loop (portable law)
+      orchestrator/        -- parts of /orchestrator read only when their step
+                              happens (init, grill_dispatch, worktree_opt_out,
+                              grill_ingest, sim_steps, garbage_collection,
+                              self_improver, new_incarnation, plan_end)
     templates/             -- prd_schema, plan_schema, claude_md_skeleton,
                               state_schema, handback_schema,
                               grill_handback_schema, sim_record_schema,
@@ -73,8 +78,9 @@ self-improver jurisdiction:
                      git push origin --delete, so autonomous work-unit branch
                      cleanup completes without a permission prompt --
                      git_guardrails.py still blocks deleting the protected
-                     branch) + hook registration, written with the interpreter
-                     detected on YOUR machine
+                     branch) + hook registration + the status line, written
+                     with the interpreter detected on YOUR machine (a status
+                     line you already had is kept, never replaced)
 CLAUDE.md         -- per-turn protective skeleton (project root; generated from the
                      skeleton template, then filled by the user)
 docs/             -- prds/, multi_phase_plans/, prompts/, learnings/, quick/,
@@ -302,7 +308,20 @@ Schemas: `harness/templates/state_schema.md` (state) and
    `/grill_and_implement`: it holds no tree, grills with no question cap until you say
    "stop asking questions", then writes the requirements doc at the block's
    `Requirements doc:` path and a lean handback, which the orchestrator ingests by hand.
-4. **You tell the orchestrator the session came back.** Ingest is mechanical: the
+4. **The orchestrator hears the session came back** -- from you, or from the session
+   itself. When the dispatch named the orchestrator's session (its `Orchestrator
+   session:` field), a finished session whose handback is `COMPLETE` and passes its
+   checks asks you whether anything more is wanted, then sends the orchestrator one
+   line (plan, session number, handback path, status). The orchestrator re-runs the
+   checks itself, ingests on a pass, and tells you what is missing on a fail; the
+   message is never your approval, so the next dispatch still waits for your word. If
+   the orchestrator is closed or the send fails, the session says so and you tell the
+   orchestrator yourself, as before. Extra work you ask for after that message goes in
+   a small addendum handback (`<NN>-add1.md`), ingested on its own and only once (owner:
+   `harness/templates/handback_schema.md`). A session asked for more after it finished,
+   that did not send that message itself (no field, a `PARTIAL` or `ABANDONED` close,
+   or a send that failed or was held), first asks you whether you already told the
+   orchestrator, and writes an addendum unless you say you have not. Ingest is mechanical: the
    handback's `## Delta` rows arrive pre-formatted in the state file's own table shape,
    and the ingest script (`harness/scripts/ingest_handback.py`, the orchestrator's pen)
    applies them verbatim -- nobody re-authors a row, and the orchestrator reads only the
@@ -322,6 +341,15 @@ Schemas: `harness/templates/state_schema.md` (state) and
    onward PR already targets that base, it is the plan PR and no second one is opened
    (owner: `harness/procedures/git_strategy.md`, Plan-end PR flow step 1). Nothing
    else in this lane ever reaches the protected branch.
+
+**Code review every five sessions.** After the fifth session since the last review that
+merged code is ingested, the orchestrator starts a built-in `/code-review high` in the
+background on just the range merged since that review, without asking and without
+holding the next dispatch, and reports real bugs in a few lines. Each finding is fixed
+in the next session or listed in the plan PR body; before the plan PR one leftover review
+covers anything not yet reviewed. The last reviewed point and the count live in the state
+file's `- Last code review:` log line, so they survive compaction and resume (owners:
+`commands/orchestrator.md` Step 9 and Step 12, `harness/procedures/git_strategy.md`).
 
 **The legible end states** come from writing the handback stub early: a stub still at
 `Status: OPEN` means the session died or is still working (the orchestrator asks you
@@ -560,6 +588,32 @@ mutually exclusive by construction because they read different marker files
 session writes one marker or the other, never both. The third Stop hook,
 `enforce_grill_handback.py`, serves orchestrated GRILLING sessions on its own marker
 (`grill_handback_<session_id>_session.json`) and is exclusive with both in the same way.
+
+## Status line
+
+`.claude/hooks/statusline.py` is the harness's status line, wired by
+`/bootstrap_to_custom_commands` Step 6 as `statusLine` in `.claude/settings.json`.
+Row one: model and effort, a context-fill bar with the tokens in context against the
+model's full window in the /context style (`38K/1M`, `101K/200K`; both numbers come
+from Claude Code, the bar fills by the same ratio, and the part is left out until both
+are known). Its colour warns of auto-compact: green until 60% of the way to the
+auto-compact point, yellow to 84%, red from 85%; the share of the prompt served from cache, session cost, and the git branch
+with `*` when there are uncommitted changes (new files included, gitignored files
+never). Row two appears only while a plan is in play: `plan <name> . sNN <status>`,
+plus `handback waiting` when a dispatched session's handback is finished (PARTIAL,
+ABANDONED or COMPLETE) but not yet ingested. Which plan: a dispatched session shows
+its own plan and number (from its handback marker), an orchestrator window its own
+plan (from its orchestrator marker); any other window shows the one ACTIVE plan, or
+`N plans active` with the plans that have a handback waiting. Finished plans never
+show. Everything it shows comes from the JSON Claude Code pipes in and from local
+files; it makes no network call, caps its one git call at a second, honours
+`NO_COLOR`, and on any error prints a minimal line instead of a traceback.
+
+Bootstrap never replaces a status line you set yourself -- in the project's
+`settings.json` or `settings.local.json`, or machine-wide in `~/.claude/settings.json`
+-- and on a re-run refreshes only the one pointing at `.claude/hooks/statusline.py`.
+To try it in a project where you kept your own, point `statusLine.command` at the
+script yourself.
 
 ## Glossaries
 
