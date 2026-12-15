@@ -35,6 +35,7 @@ Stdlib-only. Run with: python3 -m unittest discover .claude/harness/tests
 
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -52,6 +53,8 @@ OTHER_ID = "99999999-8888-7777-6666-555555555555"
 GREEN = "\033[32m"
 YELLOW = "\033[33m"
 RED = "\033[31m"
+GREY = "\033[90m"
+ANSI_RE = re.compile("\033\\[[0-9;]*m")
 
 
 def full_input(project_dir, **overrides):
@@ -139,7 +142,38 @@ class StatuslineTest(unittest.TestCase):
         return self.run_sl(json.dumps(data))
 
     def lines(self, out):
-        return [ln for ln in out.splitlines() if ln.strip()]
+        """Non-empty output rows with colour codes stripped (text checks)."""
+        plain = ANSI_RE.sub("", out)
+        return [ln for ln in plain.splitlines() if ln.strip()]
+
+    # -- 13. colours -------------------------------------------------------
+
+    def test_empty_bar_cells_are_grey(self):
+        out = self.run_json(full_input(self.project))  # 30% -> 3 filled
+        self.assertIn(GREY + "░" * 7, out)
+        self.assertIn(GREEN + "█" * 3, out)
+
+    def test_parts_get_distinct_colours(self):
+        """Model, effort, cache, cost and branch each carry their own
+        colour (a regression to one colour for everything is what the
+        user asked to fix)."""
+        subprocess.run(["git", "-C", str(self.project), "init", "-q", "-b", "trunk"],
+                       check=True, capture_output=True)
+        out = self.run_json(full_input(self.project))
+        codes = {}
+        for label in ("Example 1", "high", "cache 80%", "$1.23", "trunk"):
+            idx = out.index(label)
+            codes[label] = out[:idx][out[:idx].rindex("\033["):]
+        self.assertEqual(len(set(codes.values())), 5, codes)
+
+    def test_waiting_flag_and_terminal_status_are_coloured(self):
+        self.write_plan(
+            "alpha", "ACTIVE", [("08", "dispatched 2026-01-01")],
+            handbacks={"08": "COMPLETE"},
+        )
+        out = self.run_json(full_input(self.project))
+        self.assertRegex(out, "\033\\[[0-9;]+mCOMPLETE")
+        self.assertRegex(out, "\033\\[[0-9;]+mhandback waiting")
 
     def write(self, rel, text):
         path = self.project / rel
