@@ -148,8 +148,10 @@ SESSION_ID_UNSAFE_RE = re.compile(r"[^A-Za-z0-9_-]")
 sys.path.insert(0, os.path.join(CLAUDE_DIR, "harness", "scripts"))
 from handback_validation import (  # noqa: E402
     SCOPE_HEADING,
+    addendum_first_failures,
     addendum_link_failures,
     addendum_link_line_failures,
+    delta_has_content,
     parse_handback_name,
     parse_delta,
     parse_observations,
@@ -239,6 +241,21 @@ def _block(reason, handback_path=None):
         full = "{0}\n\nThe MINIMAL content that unblocks this addendum: the Status line exactly, the 'Addendum to:' line exactly, a blank line, then ONE sentence of your own saying why you stopped -- for example:\n\n{1}".format(
             reason, minimum
         )
+    print(json.dumps({"decision": "block", "reason": full}))
+    sys.exit(0)
+
+
+def _block_first_unfinished(reason, first):
+    """Block an ABANDONED addendum whose first handback exists but is not
+    terminal. The fix is in the FIRST handback, so the minimum shown is its
+    own, not the addendum's (code review 03 finding 2)."""
+    full = (
+        "{0}\n\nThe MINIMAL fix: give {1} a terminal Status line. Keep "
+        "what it holds and change its Status line to 'Status: PARTIAL', "
+        "'Status: COMPLETE' or 'Status: ABANDONED'; or, if it holds nothing "
+        "worth keeping, write it as the Status line exactly, a blank line, "
+        "then ONE sentence of your own saying why you stopped -- for "
+        "example:\n\n{2}".format(reason, first, ABANDON_MINIMUM))
     print(json.dumps({"decision": "block", "reason": full}))
     sys.exit(0)
 
@@ -506,9 +523,7 @@ def main():
     if status == "ABANDONED":
         # The abandon path skips every PARTIAL / COMPLETE check, but an
         # addendum still needs its link LINE: the ingest checks it for every
-        # non-OPEN status (code review 01 finding 2). Never the first
-        # handback itself -- a missing or reopened <NN>.md would block the
-        # abandon path forever (code review 02 finding 2).
+        # non-OPEN status (code review 01 finding 2).
         link_failures = _addendum_link_line_failures(content, resolved_path)
         if link_failures:
             _block(
@@ -519,6 +534,39 @@ def main():
                 handback_path,
             )
             return
+        first = _addendum_first(handback_path)
+        if first is not None:
+            # The first handback <NN>.md (code review 03). MISSING: the
+            # session cannot fix that, so the three-line abandon passes --
+            # but not with '## Delta' content, which the ingest refuses
+            # without a finalized first handback. PRESENT but not terminal:
+            # the session can fix that, so block until it is finalized.
+            first_path = os.path.join(
+                os.path.dirname(resolved_path), os.path.basename(first))
+            if not os.path.isfile(first_path):
+                if delta_has_content(content):
+                    _block(
+                        "Handback check failed: {0} is an ABANDONED addendum "
+                        "with a '## Delta' section, and its first handback "
+                        "{1} is missing; the ingest refuses Delta rows "
+                        "without a finalized first handback. Remove the "
+                        "'## Delta' section, or restore {1}.".format(
+                            handback_path, first),
+                        handback_path,
+                    )
+                    return
+            else:
+                first_text = _read_text(first_path)
+                problems = addendum_first_failures(resolved_path, first_text)
+                if problems:
+                    _block_first_unfinished(
+                        "Handback check failed: {0} is 'Status: ABANDONED', "
+                        "but {1}. Left that way, the orchestrator reads "
+                        "{2} as a session that died or is still "
+                        "working.".format(handback_path, problems[0], first),
+                        first,
+                    )
+                    return
 
     if status in SECTIONED_STATUSES:
         failures = _terminal_failures(content, plan_name, session_number,

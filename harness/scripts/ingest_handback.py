@@ -87,6 +87,7 @@ from handback_validation import (  # noqa: E402
     addendum_link_line_failures,
     addenda_ingested,
     cells,
+    delta_has_content,
     first_cell,
     is_header_row,
     is_separator_row,
@@ -442,12 +443,14 @@ def main(argv=None):
         for problem in addendum_link_line_failures(hb_text, args.handback):
             failures.append("FAIL addendum: {0}".format(problem))
         # The first handback must exist and be finalized -- except for an
-        # ABANDONED addendum, which the Stop hook lets end on its link line
-        # alone (the abandon path must always be reachable): there it is a
-        # warning, so a stop the hook allowed is never refused here for it
-        # (code review 02 finding 2).
+        # ABANDONED addendum with no Delta content (the three-line abandon,
+        # code review 02 finding 2): there it is a warning. One WITH Delta
+        # content fails as for PARTIAL, or its rows could land twice or for
+        # a session never ingested (code review 03 finding 1). The Stop hook
+        # blocks the same cases, so it never allows what this refuses.
+        relaxed = status == "ABANDONED" and not delta_has_content(hb_text)
         for problem in addendum_first_failures(args.handback, first_text):
-            if status == "ABANDONED":
+            if relaxed:
                 warnings.append("WARN addendum: {0}".format(problem))
             else:
                 failures.append("FAIL addendum: {0}".format(problem))

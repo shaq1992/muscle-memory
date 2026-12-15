@@ -146,6 +146,19 @@ def section_bounds(lines, heading):
     return start, end
 
 
+def delta_has_content(text):
+    """True when the handback text has a '## Delta' section holding anything
+    but 'none'. An ABANDONED addendum without this is the three-line abandon
+    and carries nothing to apply twice; with it, its first handback must be
+    finalized first, in the Stop hook and the ingest alike (code review 03)."""
+    lines = text.splitlines()
+    bounds = section_bounds(lines, "## Delta")
+    if bounds is None:
+        return False
+    body = [ln.strip() for ln in lines[bounds[0]:bounds[1]] if ln.strip()]
+    return bool(body) and body != ["none"]
+
+
 def normalized(statement):
     return " ".join(statement.split())
 

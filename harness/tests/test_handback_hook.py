@@ -902,14 +902,46 @@ class TestAbandonedAddendum(TestAddendumHandback):
         self.assert_allowed_stop()
         self.assertFalse(marker.exists())
 
-    def test_abandoned_addendum_allows_when_first_open(self):
-        # Code review 02 finding 2 (E052). Prevents: the same lock when
-        # <NN>.md was reopened to OPEN after the addendum was started.
+    def test_abandoned_addendum_blocks_when_first_open(self):
+        # Code review 03 finding 2 (E054). Prevents: a session ending on
+        # purpose while its reopened <NN>.md stays OPEN for good, which the
+        # orchestrator then reads as "died or still working". The session
+        # can fix this (it can write the file), so the hook blocks, and the
+        # message says exactly what to write in which file.
         marker = self.write_marker(handback_path=self.addendum_rel)
         self.write_handback("Status: OPEN\n")
         self.three_liner()
+        reason = self.assert_blocked(self.handback_rel)
+        self.assertTrue(marker.exists(), "a block must keep the marker")
+        self.assertIn("OPEN", reason)
+        self.assertIn(ABANDON_MINIMUM, reason)
+
+    def test_abandoned_addendum_allows_once_first_finalized(self):
+        # Prevents: a block with no reachable exit -- giving the first
+        # handback the three-line minimum must let the same stop through.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.write_handback("Status: OPEN\n")
+        self.three_liner()
+        self.assert_blocked(self.handback_rel)
+        self.write_handback(ABANDON_MINIMUM)
         self.assert_allowed_stop()
         self.assertFalse(marker.exists())
+
+    def test_abandoned_addendum_with_delta_blocks_when_first_missing(self):
+        # Code review 03 (E054), hook and ingest agree. Prevents: the hook
+        # allowing a stop, and removing the marker, for an abandoned
+        # addendum with Delta rows whose first handback is missing -- the
+        # ingest refuses that one, after the session is gone.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.handback_path.unlink()
+        self.addendum_path.write_text(
+            "Status: ABANDONED\nAddendum to: {0}\n\n## Delta\n\nADD\n\n"
+            "| - | Half-done fact. | `measured` | `fact` | - |\n".format(
+                self.handback_rel), encoding="utf-8")
+        reason = self.assert_blocked("## Delta")
+        self.assertTrue(marker.exists(), "a block must keep the marker")
+        self.assertIn("Status: ABANDONED\nAddendum to: {0}\n".format(
+            self.handback_rel), reason)
 
     def test_abandoned_addendum_wrong_link_still_blocks(self):
         # Prevents: the relaxation dropping the link-line check too, so the

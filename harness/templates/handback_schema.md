@@ -473,8 +473,14 @@ orchestrator re-read or re-ingest the first handback.
   handback to exist with a terminal Status; only its Status line is read,
   never its sections (shared checks: `addendum_link_line_failures` and
   `addendum_first_failures` in `harness/scripts/handback_validation.py`).
-  For `ABANDONED` the hook checks the link line only, and the ingest turns a
-  missing or unfinalized first handback into a warning, not a refusal.
+  For `ABANDONED` both relax only for an addendum with no `## Delta`
+  content (no section, or `none`): the ingest then turns a missing or
+  unfinalized first handback into a warning, not a refusal. With Delta
+  content both refuse as for `PARTIAL`, so its rows never land twice or for
+  a session never ingested. The hook allows a missing first handback for
+  the three-line abandon, and blocks an existing one that is not terminal,
+  since the session can still give it a terminal Status line (shared check:
+  `delta_has_content`).
 - **Ingest:** on its own, with the same command and the addendum's path; the
   script never touches `## Dispatched` for an addendum (the first handback
   settled that row), and an `OPEN` addendum ingests nothing.
@@ -485,9 +491,12 @@ orchestrator re-read or re-ingest the first handback.
   twice.
 - **Abandoning an addendum** costs one line more than a first handback: the
   `Status: ABANDONED` line, the `Addendum to:` line, and one sentence. The
-  Stop hook checks that line even when `ABANDONED`, because the ingest does
-  -- but never the first handback itself, so a moved or reopened `<NN>.md`
-  can never block the abandon path.
+  Stop hook checks that line even when `ABANDONED`, because the ingest does.
+  A MISSING `<NN>.md` never blocks those three lines. A reopened `<NN>.md`
+  still `OPEN` does, with a message that says the fix: give `<NN>.md` a
+  terminal Status line (or write it as the three-line minimum), so a
+  session that ended on purpose never leaves it reading "died or still
+  working".
 
 ## What the handback replaces
 
