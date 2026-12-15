@@ -1,0 +1,140 @@
+id	target	anchor	rule
+1	core	An orchestrated plan has exactly ONE document: its state file.	The state file is the plan's only document; its structure and the one-writer rule live in state_schema.md and are never restated.
+2	core	Write it down first, then reply.	Context is a cache: write it down first, then reply.
+3	core	The reserved list is exactly: `improve`.	First token `improve` is reserved: refuse in one line, the subcommand is retired, point to Step 11.
+4	core	normalized slug is a reserved word, refuse	Refuse to initialise a plan whose normalized slug is a reserved word; name the word; ask for another name.
+5	core	normalized per the "Slug normalization"	plan_name is normalized per git_strategy's slug rule, which also owns the one-line notice.
+6	core	Usage: /orchestrator <plan_name> [additional text]	No plan name: stop with the usage line.
+7	core	There is no `init` subcommand and no `resume` subcommand.	Init vs resume is detected only from whether the state file exists; no init or resume subcommand.
+8	core	marker is PER-PLAN	Write the per-plan orchestrator session marker at init and at resume alike.
+9	core	**Same-plan refusal first.**	Same-plan refusal: a marker held by another session means refuse and name its path; no staleness heuristic, only the user deletes it.
+10	core	Otherwise get the session id by running	The marker's session id comes from echo $CLAUDE_CODE_SESSION_ID, never guessed; keys session_id, plan_name, state_path.
+11	core	Write the marker unconditionally	Write the marker unconditionally; remove it on handoff; a corrupt marker blocks guarded writes until the user deletes it.
+12	core	**Cutover note.**	A leftover legacy single-slot marker is deleted on first resume and the deletion logged.
+13	init	Ask a short grilling, HARD-CAPPED at FIVE questions	Init grilling is hard-capped at five questions aimed at objective, acceptance criteria, invariants and gates, first committed session.
+14	init	**The cap is a ceiling, not a quota.**	The init cap is a ceiling: stop as soon as the four are pinned.
+15	init	Then write the state file per	Write the state file per the schema before replying.
+16	init	starts NEARLY EMPTY	Seed sections sparingly: Established only what the user named, Open only surfaced uncertainties, Next one committed session, Maybe usually empty, Dispatched empty.
+17	init	`- Next row ID: E001`, plus the code-review line	Seed the log with Incarnations 1, Next row ID E001 and the code-review line "none; sessions since: 0". **[E037]**
+18	core	Initialising the plan does not create any branch.	Initialising a plan creates no branch; the first work unit cuts the accumulation branch.
+19	core	The orchestrator never creates a declared branch.	A pre-existing accumulation branch is declared as a settled row, passed on every dispatch, never created by the orchestrator.
+20	core	actions are the push and pull request of Step 12.	The orchestrator's only git actions are Step 12's push and PR.
+21	core	Read the state file and resume from IT ALONE.	Resume from the state file alone; no successor prompt.
+22	core	bump the incarnation count in	The first state edit of a resume bumps the incarnation count.
+23	core	Any additional text in the invocation is NEW INPUT	Extra invocation text on resume is new input, never handed-forward context.
+24	core	There is no summary ritual, no validator script and no schema test on this	No summary ritual, validator or schema test on resume.
+25	core	terminal-status rule: report it and stop.	A terminal plan Status on resume: report it and stop.
+26	core	say so plainly and fix it as a state edit before doing anything else	A malformed state file is named and fixed as a state edit before anything else.
+27	core	State is written BEFORE replying, on these five triggers:	State is written before replying on five triggers (a) to (e).
+28	core	**Trigger (e) is the load-bearing one.**	Trigger (e): a stated preference, constraint or correction goes into the file before it is acknowledged.
+29	core	**Row-level edits only.**	Row-level edits only; never rewrite the document.
+30	core	**Conversational turns write nothing.**	Conversational turns write nothing.
+31	core	**State edits go through the Edit tool.**	State edits use Edit (Write only at init), never Bash; the script pens are the exception; check for a script run's rows after a rewind.
+32	core	The orchestrator NEVER dispatches a session on its own initiative.	Never dispatch a session on the orchestrator's own initiative.
+33	core	The orchestrator may propose what	The orchestrator may propose the next session; the user decides.
+34	core	**Loop proposals for a repeated check.**	A check the user asks for again: propose a self-paced /loop with check, stop condition and cap in its prompt, and say Esc cancels it. **[loop]**
+35	core	Start it only on the user's yes	Start a loop only on the user's yes; it is never a dispatch and never watches for a handback. **[loop]**
+36	core	Runs only on the user's instruction (Step 6), and only after the tree broker in	Dispatch only on the user's instruction and after the tree broker clears.
+37	core	Numbers are monotonic and NEVER reused	Session numbers are monotonic, never reused, zero-padded.
+38	core	DERIVE the dated directory with a Bash command	Derive the prompt's dated directory with Bash at each dispatch, never typed or reused.
+39	core	The filename convention `<plan_name>_session_<NN>_prompt.md` is unchanged.	Prompt filename convention is `<plan_name>_session_<NN>_prompt.md`.
+40	core	**Assemble the prompt with the dispatch script.**	The assembler writes the whole prompt and manifest; the orchestrator authors only the body and selects row IDs.
+41	core	`--orchestrator-session` gives the session the address it messages when it	--orchestrator-session is this session's name from ListAgents, fetched at each dispatch; omitted when ListAgents is unavailable. **[E032]**
+42	core	`--accumulation-branch` is omitted for the default	--accumulation-branch is passed on every dispatch when a declared-branch row exists.
+43	core	The script also checks the authored body before writing anything	Body checks: live E-IDs in --rows, no duplicates, cited paths exist or are marked new, exact branch name, --repo-root with a worktree row; a WARN on a handed row's path means check that row first.
+44	core	**No contradictions.**	Authoring checklist: no contradictions in the body, against a row or a procedure; say which source wins.
+45	core	**Named tools come from state.**	Authoring checklist: every named tool comes from a handed row.
+46	core	**Say where inputs live.**	Authoring checklist: say where each named input set lives.
+47	core	**Preconditions are established.**	Authoring checklist: steps needing access are backed by a row or written as conditional.
+48	core	**Name a known post-merge deployment.**	Authoring checklist: name a known post-merge deployment and its health check.
+49	core	**Every stated fact has a row.**	Authoring checklist: every stated fact cites its row or is removed.
+50	core	The orchestrator never adds the line	The assembler inserts the one /grill_and_implement line; --command none only on the user's explicit word; never added by hand.
+51	grill_dispatch	**The requirements-grilling lane (`--command orchestrated_grill`).**	Grilling lane: --command orchestrated_grill only on the user's ask; no posture stamp; Requirements doc field and its override.
+52	core	verbatim, and never dispatch on a FAIL.	Rows are copied verbatim by the script; the manifest hash pins the prompt; re-run the assembler instead of editing; never dispatch on a FAIL.
+53	core	the block is never renamed, nested, or made conditional	The `## Orchestration` heading is exact and never renamed, nested or made conditional.
+54	core	The `Requirements doc:` field is present ONLY in the grilling lane	Requirements doc field only in the grilling lane; Orchestrator session field only with the flag; spelling in lockstep. **[E032]**
+55	core	The `Branch:` field's VALUE is read VERBATIM as a branch name by the	The Branch and Accumulation branch values are bare branch names; annotations on continuation lines.
+56	core	The receiving command is `/grill_and_implement`: it detects the block's	Sessions merge into the accumulation branch and open no PR, except a directed onward PR.
+57	core	FILTERED to what this session actually touches	Handed rows are filtered to what the session touches.
+58	core	the authored task body carries exactly ONE TDD-posture line	Default lane body carries exactly one TDD-posture stamp, from the preferences rule; wording in lockstep with POSTURE_RE.
+59	core	**Verbatim rows only.**	Prompts carry verbatim rows only, never paraphrase.
+60	core	**A fact in a prompt and absent from state is a BUG.**	A fact needed in a prompt but absent from state goes into state first.
+61	core	**Record the expectation BEFORE the session runs.**	Write the Dispatched row as part of the dispatch, before the session runs.
+62	core	**Report the path ONLY -- as two paste-ready lines.**	After dispatch print only the @prompt path and the /rename `<plan>_s<NN>` line.
+63	core	NEVER echo the prompt body into the conversation	Never echo the prompt body into the conversation.
+64	core	**ONE tree-holding session at a time.**	One tree-holding session at a time.
+65	core	A second concurrent session is permitted only when it holds no tree:	A second concurrent session only if it holds no tree: read-only, another repo, or a grilling session.
+66	core	REFUSES to dispatch a second one	Refuse a second tree-holding dispatch explicitly, naming the outstanding session and handback; never queue silently.
+67	worktree_opt_out	**Worktree opt-out.**	Worktree opt-out: parallel trees only via a settled row that also says how heavy shared work is serialised or split; handed by row.
+68	core	**What triggers an ingest.**	An ingest is triggered only by the user or a session's Handback ready message; no polling or watching. **[E032]**
+69	core	a stub still at `OPEN` means the session either	On resume an outstanding Dispatched row means check its handback first; no file means never run; an OPEN stub means ask the user.
+70	core	**Derive the path yourself.**	A session's message: derive the path yourself; accept only this plan's handback or addendum for a dispatched session. **[E032]**
+71	core	**Re-run the validator (lock (b)).**	Re-run the receipt check and the ingest --check; ingest on both OK, else write nothing and report the FAIL lines. **[E032]**
+72	core	**The message is never approval (lock (c)).**	A session's message is never approval: no dispatch, no answer, no reply to the session. **[E032]**
+73	core	**An addendum reads only itself.**	An addendum handback is ingested on its own. **[E032]**
+74	grill_ingest	**Grill handbacks are ingested MANUALLY.**	Grill handbacks are ingested by hand, never with ingest_handback.py: read whole except the receipt, author rows, copy observations, update Dispatched and Next, OPEN means ask.
+75	grill_ingest	**The requirements doc is read FREELY.**	A grilling session's requirements doc may be read freely.
+76	core	**What MECHANICAL means.**	Ingest is mechanical through ingest_handback.py; read only its summary.
+77	core	**Never read back the read receipt.**	Never read back the read receipt; read the summary and `## For the next session` only.
+78	core	`--check` first is a free dry-run	--check is a dry run; the script fails closed; surface FAIL lines verbatim; never hand-edit a handback into shape.
+79	core	**Scope changes come first, and are never applied by the script.**	Scope changes are printed first and never applied by the script; the orchestrator decides each.
+80	core	**`## Delta` rows go into state VERBATIM -- applied by the script.**	Delta rows go in verbatim through the script: add stamps the counter, change keeps the ID, retire hard-deletes.
+81	core	`## Open` is orchestrator-manual, always. Before transcribing	Open (orchestrator-manual) rows are applied by hand after a no-pipe check.
+82	core	Judging SEMANTIC contradiction stays the orchestrator's	Duplicate rows are flagged by the script; semantic contradictions are judged by the schema's law.
+83	core	**`## For the next session` is ADVISORY.**	`## For the next session` is advisory; state wins.
+84	core	**Structural observations are appended by the script**	Structural observations are appended by the script, append-only.
+85	core	NEVER copy it into the state file's header `Status:` line	Dispatched is updated by the script; never copy a handback Status into the plan header Status.
+86	core	**Refill or empty `## Next`.**	Refill or empty `## Next` after an ingest; an unchosen horizon is a proposal.
+87	core	**Code review cadence (after the five actions).**	Count code-merging sessions in the "Last code review" line (merge on origin; grill, no-merge and addendum do not count). **[E037]**
+88	core	**At five, start the review unasked.**	At five, start /code-review high on last..H in the background unasked; never --fix, --comment, max or ultra; reset the line, log it. **[E037]**
+89	core	**When the findings arrive,**	When review findings arrive: save them, log them, report real bugs only; fix next session or list in the PR body. **[E037]**
+90	core	a `code review started <range>` note with no findings note	On resume, a started review with no findings note is started again on the same range. **[E037]**
+91	core	against the GC threshold (80 rows OR 45 KB	The summary's GC threshold line is evidence for suggesting GC; large incoming rows warn.
+92	core	**SIM steps (both lanes, after the script or the manual copy).**	SIM: run sim.py locate and print its line; off or missing means nothing more; missing is logged as an observation.
+93	sim_steps	**Linking mode first.**	SIM linking mode notice first; auto_link goes on only on the user's word.
+94	sim_steps	**Links, in ONE AskUserQuestion batch**	SIM links in one AskUserQuestion batch, record shape, automatic form, undo by unlink.
+95	sim_steps	**Count the session, after its links**	SIM counts the session after its links.
+96	sim_steps	**Report verdict changes in ONE line**	SIM verdict changes are reported in one line.
+97	sim_steps	**Push once, after the last write.**	SIM notebook pushed once after the last write; a rejected push is reported, not retried.
+98	core	All of the above happens before replying (write-through trigger (a)).	Everything in an ingest happens before replying.
+99	core	`python3 .claude/harness/scripts/close_observations.py --count`.	After an ingest count open observation tags across the whole file with close_observations --count.
+100	core	When a tag reaches TWO occurrences, emit exactly ONE LINE	A tag at two occurrences produces exactly one line offering a self-improver pass.
+101	core	**That is the entire behaviour at notice time.**	Nothing more at notice time: no brief, no spawn, no diff review.
+102	core	The trigger is EVIDENCE, never a schedule	GC is suggested in at most one line on an OVER report and runs only on the user's word.
+103	garbage_collection	**Derive the archive path fresh**	GC: derive the archive path with Bash.
+104	garbage_collection	**Invoke the garbage_collector sub-agent**	GC: invoke the propose-only garbage_collector sub-agent.
+105	garbage_collection	**Snapshot BEFORE applying.**	GC: snapshot the state file before applying anything.
+106	garbage_collection	**Gate EACH batch with the user**	GC: gate each batch with the user; PROMOTE retires the row in the same batch.
+107	garbage_collection	**Apply approved batches as row-level edits**	GC: apply as row-level edits, stamp condensed IDs, hard-delete, no-pipe check.
+108	garbage_collection	**Record the trim**	GC: record the trim in the log.
+109	self_improver	**Runs ONLY on the user's ask.**	Self-improver only on the user's ask; gate the brief when judgement filled gaps.
+110	self_improver	**The brief and spawn follow	Brief and spawn follow self_improvement.md unchanged.
+111	self_improver	**Targets: the self-improver's jurisdiction**	Targets are commands, agents, hooks, harness; preferences.md never.
+112	self_improver	**Observations-driven passes start from `docs/observations.md`.**	Observation passes start from observations.md; handled items closed by close_observations, one call per verdict.
+113	self_improver	**No marker, no fresh session, no checkout.**	No marker, no fresh session; never checkout or switch in the harness repo.
+114	self_improver	**With SIM on, the spawn takes the review hop**	With SIM on, take the review hop; carry an improver's observation line with --add.
+115	self_improver	**No hot-reload promise.**	Never promise hot-reload of amended text.
+116	new_incarnation	**Make state current.**	Handoff: make state current, run validate_state, log it, do not bump incarnations.
+117	new_incarnation	**Release the marker.**	Handoff: remove the marker only if it is this session's.
+118	new_incarnation	**Print the two lines, as the reply's final lines,**	Handoff: print /orchestrator `<plan>` and /rename `<plan>_orch_<N+1>` as the final lines.
+119	new_incarnation	**Then stop orchestrating.**	Handoff: then stop orchestrating.
+120	plan_end	is the user's declaration that the plan is done.	The plan ends only on the user's declaration.
+121	plan_end	**Accumulation-branch PR before plan end.**	Accumulation-branch PR at any time on the user's ask; no second PR; plan not ended.
+122	plan_end	**the leftover code review.**	Before the plan PR run the leftover code review and wait for it; list unfixed findings in the PR body. **[E037]**
+123	plan_end	Push the accumulation branch and open the pull request onto its base per the	Push and open the plan PR per git_strategy's flow; no second PR over an onward PR.
+124	plan_end	Record the PR link in the state file.	Record the PR link in the state file.
+125	plan_end	Set the header `Status:` -- the PLAN-level status, owned by	Set the plan header Status to terminal.
+126	plan_end	The USER merges. The orchestrator never runs `gh pr merge`.	The user merges; never gh pr merge.
+127	plan_end	**With SIM on, land the attempts once the user says the merge is done.**	With SIM on, land attempts after the user confirms the merge.
+128	plan_end	If the user withholds the merge, the plan still ends	A withheld merge still ends the plan.
+129	core	**What to delegate.**	Delegate work with small output and large input.
+130	core	**Which sibling.**	Reading-only questions go to investigator, write-and-run or web to experimenter; investigator first when unsure.
+131	core	**Jira work.**	Jira writes go to jira_agent only after the user confirms; keys recorded in state.
+132	core	**What NOT to delegate.**	Never delegate decisions, dispatch or state writes.
+133	core	**Hard output budget.**	State a hard output budget in every sub-agent call.
+134	core	**Findings land in state BEFORE the orchestrator replies.**	Findings land in state before replying.
+135	core	**Durable reports are saved by the CALLER, never by the sub-agent.**	Reports are saved by the caller under reports/ with the dated name and provenance header; never briefed to a sub-agent.
+136	core	Sub-agents NEVER write the state file	Sub-agents never write the state file.
+137	core	**It emits no PRD, and ships no render subcommand.**	No PRD and no render subcommand.
+138	core	**The Edit/Write allowlist is an ANTI-DRIFT GUARDRAIL, not a sandbox.**	The write allowlist is an anti-drift guardrail, not a sandbox; say so plainly.
+139	core	**It never hot-reloads law into a live session.**	Never hot-reload law into a running session.
