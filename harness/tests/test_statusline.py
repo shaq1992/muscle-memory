@@ -26,7 +26,9 @@ sample stdin JSON and fixture project trees (session markers under
 7. orchestrator window -- an orchestrator marker naming this session picks
    its plan even when another plan is ACTIVE;
 8. handback waiting -- a Dispatched row whose handback is terminal shows the
-   flag; an OPEN handback does not (no false alarm);
+   flag; an OPEN handback does not (no false alarm); a row the ingest
+   kept as "Returned ..." is ingested: no flag, never the current session
+   while a live row exists, no session label when only such rows remain;
 9. terminal plan -- a COMPLETE state file never shows;
 10. several active plans, unrelated window -- a count plus the waiting plan;
 11. git -- no repo: no branch part; a new file: branch plus mark; clean:
@@ -563,6 +565,85 @@ class StatuslineTest(unittest.TestCase):
         lines = self.lines(self.run_json(full_input(self.project)))
         self.assertIn("OPEN", lines[1])
         self.assertNotIn("waiting", lines[1])
+
+    # -- 8b. ingested (Returned) rows ---------------------------------------
+    # ingest_handback.py KEEPS a PARTIAL or ABANDONED row after ingest and
+    # rewrites its status to "Returned <STATUS> <date>.". Such a row is
+    # ingested: never waiting, never the current session while a live row
+    # exists; with only Returned rows left no session label shows.
+
+    def test_returned_row_does_not_wait(self):
+        self.write_plan(
+            "alpha",
+            "ACTIVE",
+            [("03", "Returned PARTIAL 2026-01-01.")],
+            handbacks={"03": "PARTIAL"},
+        )
+        self.write_orchestrator_marker("alpha")
+        lines = self.lines(self.run_json(full_input(self.project)))
+        self.assertEqual(len(lines), 2, lines)
+        self.assertNotIn("waiting", lines[1])
+
+    def test_returned_row_with_note_does_not_wait(self):
+        self.write_plan(
+            "alpha",
+            "ACTIVE",
+            [("04", "Returned ABANDONED 2026-01-01; closed: nothing outstanding.")],
+            handbacks={"04": "ABANDONED"},
+        )
+        lines = self.lines(self.run_json(full_input(self.project)))
+        self.assertNotIn("waiting", lines[1])
+
+    def test_live_row_beats_higher_returned_row(self):
+        self.write_plan(
+            "alpha",
+            "ACTIVE",
+            [("08", "dispatched 2026-01-02"), ("09", "Returned PARTIAL 2026-01-03.")],
+            handbacks={"08": "OPEN", "09": "PARTIAL"},
+        )
+        self.write_orchestrator_marker("alpha")
+        lines = self.lines(self.run_json(full_input(self.project)))
+        self.assertIn("s08", lines[1])
+        self.assertNotIn("s09", lines[1])
+        self.assertNotIn("waiting", lines[1])
+
+    def test_only_returned_rows_show_no_session(self):
+        self.write_plan(
+            "alpha",
+            "ACTIVE",
+            [("03", "Returned PARTIAL 2026-01-01."), ("05", "Returned ABANDONED 2026-01-02.")],
+            handbacks={"03": "PARTIAL", "05": "ABANDONED"},
+        )
+        self.write_orchestrator_marker("alpha")
+        lines = self.lines(self.run_json(full_input(self.project)))
+        self.assertEqual(len(lines), 2, lines)
+        self.assertIn("alpha", lines[1])
+        self.assertNotIn(" s0", lines[1])
+        self.assertNotIn("waiting", lines[1])
+
+    def test_returned_rows_not_listed_among_several_plans(self):
+        self.write_plan(
+            "alpha",
+            "ACTIVE",
+            [("02", "Returned PARTIAL 2026-01-01.")],
+            handbacks={"02": "PARTIAL"},
+        )
+        self.write_plan("beta", "ACTIVE", [])
+        lines = self.lines(self.run_json(full_input(self.project)))
+        self.assertIn("2 plans active", lines[1])
+        self.assertNotIn("waiting", lines[1])
+
+    def test_non_returned_terminal_row_still_waits_beside_returned(self):
+        self.write_plan(
+            "alpha",
+            "ACTIVE",
+            [("05", "Returned PARTIAL 2026-01-01."), ("06", "dispatched 2026-01-02")],
+            handbacks={"05": "PARTIAL", "06": "COMPLETE"},
+        )
+        lines = self.lines(self.run_json(full_input(self.project)))
+        self.assertIn("s06", lines[1])
+        self.assertIn("COMPLETE", lines[1])
+        self.assertIn("handback waiting", lines[1])
 
     # -- 9. terminal plan ----------------------------------------------------------
 

@@ -54,7 +54,11 @@ Plan detection reads the harness's own files under the project dir:
      several show a count plus the plans with a handback waiting.
 A plan whose state file is not ACTIVE never shows. "Handback waiting" = a
 ## Dispatched row whose handback file already carries a terminal Status
-(PARTIAL, ABANDONED, COMPLETE): finished, not yet ingested.
+(PARTIAL, ABANDONED, COMPLETE): finished, not yet ingested. A row whose
+status starts with "Returned" is already INGESTED (ingest_handback.py keeps
+a PARTIAL or ABANDONED row and rewrites its status to "Returned <STATUS>
+<date>."): it never raises the flag and is never picked as the current
+session; with only Returned rows left, no session label shows.
 """
 
 import json
@@ -298,8 +302,18 @@ def load_plan(project, name):
     return {"name": name, "rows": rows}
 
 
+def ingested(row_status):
+    """True for a row ingest_handback.py kept after ingest ("Returned ...")."""
+    words = row_status.split()
+    return bool(words) and words[0].lower() == "returned"
+
+
+def live_rows(plan):
+    return [row for row in plan["rows"] if not ingested(row[2])]
+
+
 def waiting(plan):
-    return any(hb in TERMINAL for _, hb, _ in plan["rows"])
+    return any(hb in TERMINAL for _, hb, _ in live_rows(plan))
 
 
 def session_label(nn, hb_status, row_status):
@@ -318,8 +332,8 @@ def describe(plan, session_number=None):
         for row in rows:
             if row[0] == session_number or row[0].lstrip("0") == session_number.lstrip("0"):
                 chosen = row
-    elif rows:
-        chosen = max(rows, key=lambda r: int(r[0]))
+    elif live_rows(plan):
+        chosen = max(live_rows(plan), key=lambda r: int(r[0]))
     if chosen:
         parts.append(session_label(*chosen))
     elif session_number is not None:
