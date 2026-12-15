@@ -51,7 +51,11 @@ handback must exist with a terminal Status -- only its Status line is
 read, never its sections, so a second ingest never re-reads or re-applies
 the first (FAIL addendum: ... otherwise); ## Dispatched is never touched
 (the first handback already settled the row); an OPEN addendum ingests
-nothing. Any other filename fails ("FAIL args").
+nothing. Any other filename fails ("FAIL args"). An addendum is ingested
+ONCE: every non-OPEN addendum ingest records '<NN>-add<k>' on the state
+file's optional "- Addenda ingested:" line in ## Orchestrator log, in the
+same atomic write as its rows, and a second ingest of a listed addendum
+fails closed ("FAIL addendum: ... already ingested"), --check included.
 
 Fail-closed: on a malformed handback, or a Delta row it cannot apply
 unambiguously, it prints "FAIL <check>: <detail>" lines and exits 1 WITHOUT
@@ -77,6 +81,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from handback_validation import (  # noqa: E402
     Delta,
     addendum_link_failures,
+    addenda_ingested,
     cells,
     first_cell,
     is_header_row,
@@ -86,6 +91,7 @@ from handback_validation import (  # noqa: E402
     parse_observations,
     parse_scope_changes,
     ID_FIND_RE,
+    ADDENDA_PREFIX,
     ID_RE,
     OBSERVATION_RE,
     OBSERVATION_TAGS,
@@ -312,6 +318,28 @@ def established_level(lines):
     return rows, len(section_text.encode("utf-8"))
 
 
+def mark_addendum_ingested(lines, name):
+    """Record `name` ('<NN>-add<k>') on the '- Addenda ingested:' line of
+    ## Orchestrator log, appending to the line when present, else inserting
+    it after the machine-read lines at the top of the log. The caller has
+    already refused a name that is listed or a line that does not parse."""
+    lines = list(lines)
+    done, index = addenda_ingested(lines)
+    if index is not None:
+        lines[index] = "{0} {1}".format(ADDENDA_PREFIX, ", ".join(done + [name]))
+        return lines
+    bounds = section_bounds(lines, LOG_HEADING)
+    at = bounds[1] if bounds is not None else len(lines)
+    if bounds is not None:
+        for i in range(bounds[0], bounds[1]):
+            stripped = lines[i].strip()
+            if stripped.startswith(("- Incarnations:", "- Next row ID:",
+                                    "- Last code review:")):
+                at = i + 1
+    lines.insert(at, "{0} {1}".format(ADDENDA_PREFIX, name))
+    return lines
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(
         description="Ingest a session handback into the plan's state file."
@@ -410,6 +438,21 @@ def main(argv=None):
         for problem in addendum_link_failures(hb_text, args.handback,
                                               first_text):
             failures.append("FAIL addendum: {0}".format(problem))
+        # Ingested once (code review 01 finding 1): the state file's
+        # '- Addenda ingested:' log line lists every addendum already
+        # applied; a listed one is refused, state untouched.
+        addendum_name = "{0}-add{1}".format(session, addendum)
+        done, _ = addenda_ingested(state_text.splitlines())
+        if done is None:
+            failures.append(
+                "FAIL addendum: the state file's '{0}' line does not parse, "
+                "so a second ingest cannot be ruled out; fix that line "
+                "first".format(ADDENDA_PREFIX))
+        elif addendum_name in done:
+            failures.append(
+                "FAIL addendum: {0} is already ingested (listed on the state "
+                "file's '{1}' line) -- ingesting it again would stamp its "
+                "ADD rows twice".format(addendum_name, ADDENDA_PREFIX))
 
     delta_bounds = section_bounds(hb_lines, DELTA_HEADING)
     obs_bounds = section_bounds(hb_lines, OBSERVATIONS_HEADING)
@@ -451,6 +494,9 @@ def main(argv=None):
     if addendum is not None:
         dispatched_note = ("untouched (addendum {0}; the first handback "
                            "already settled the row)".format(addendum))
+        if not failures:
+            state_lines = mark_addendum_ingested(
+                state_lines, "{0}-add{1}".format(session, addendum))
     elif not failures:
         state_lines, dispatched_note = update_dispatched(
             state_lines, session, status, date, warnings)

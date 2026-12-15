@@ -846,3 +846,55 @@ class TestAddendumHandback(HandbackHookEnv):
             capture_output=True, text=True, timeout=30)
         self.assertEqual(0, r.returncode, r.stdout + r.stderr)
         self.assertIn("07.json", r.stdout)
+
+
+class TestAbandonedAddendum(TestAddendumHandback):
+    """Code review 01 finding 2 (E042): an ABANDONED addendum passed the
+    Stop hook without its link check, then failed ingest with 'no Addendum
+    to: line' after the session had already ended. The hook now checks the
+    link for an ABANDONED addendum too, and its block message for an
+    addendum states a three-line minimum that carries the link."""
+
+    def three_liner(self, link=True):
+        lines = ["Status: ABANDONED"]
+        if link:
+            lines.append("Addendum to: {0}".format(self.handback_rel))
+        lines += ["", "Stopped on the user's word; nothing more changed.", ""]
+        self.addendum_path.write_text("\n".join(lines), encoding="utf-8")
+
+    def test_abandoned_addendum_without_link_blocks(self):
+        # Prevents: the hook allowing the stop and removing the marker for an
+        # addendum the ingest will reject.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.three_liner(link=False)
+        reason = self.assert_blocked("Addendum to:")
+        self.assertTrue(marker.exists(), "a block must keep the marker")
+        # The minimum shown names the real first handback, so a blocked
+        # session can copy it without guessing.
+        self.assertIn("Status: ABANDONED\nAddendum to: {0}\n".format(
+            self.handback_rel), reason)
+
+    def test_abandoned_addendum_three_lines_allows(self):
+        # Prevents: the fix raising the abandon cost past about three lines.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.three_liner()
+        body = [ln for ln in self.addendum_path.read_text(
+            encoding="utf-8").splitlines() if ln.strip()]
+        self.assertLessEqual(len(body), 3)
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())
+
+    def test_abandoned_addendum_needs_no_receipt_or_sections(self):
+        # Prevents: the ABANDONED addendum path picking up the PARTIAL /
+        # COMPLETE checks (receipt, sections) along with the link check.
+        self.write_manifest(sha="f" * 64)  # a receipt would now mismatch
+        self.write_marker(handback_path=self.addendum_rel)
+        self.three_liner()
+        self.assert_allowed_stop()
+
+    def test_abandoned_first_handback_still_two_lines(self):
+        # Prevents: the link check leaking onto a first handback's abandon.
+        marker = self.write_marker()
+        self.write_handback(ABANDON_MINIMUM)
+        self.assert_allowed_stop()
+        self.assertFalse(marker.exists())

@@ -424,6 +424,13 @@ tells the orchestrator it came back.
   `OPEN`, records the ask under `## Scope changes`, re-arms its marker, works,
   and finalizes again. An early terminal handback is never left standing as
   the final word, so an ingest never takes an early, incomplete handback.
+- **Without an `Orchestrator session:` field the session cannot know** whether
+  the user already told the orchestrator, so before reopening it asks the user
+  (AskUserQuestion): reopen only on an explicit "not told yet"; when told, or
+  not sure, it writes an addendum instead -- an addendum is always safe, a
+  reopened handback that was already ingested feeds its rows in twice. The
+  question is owned by Step 5 of `commands/grill_and_implement.md`; edit the
+  two in lockstep.
 - **After the report, the handback is FROZEN:** never edited again, because
   the orchestrator may already have ingested it. More work goes in an
   addendum.
@@ -456,13 +463,22 @@ orchestrator re-read or re-ingest the first handback.
   ONLY the new rows (a CHANGE to a row the first handback added names the
   ID the orchestrator stamped).
 - **Checks:** the Stop hook (the session re-points its marker at the
-  addendum) and `ingest_handback.py` both require the `Addendum to:` line to
+  addendum; for every terminal Status, `ABANDONED` included) and
+  `ingest_handback.py` both require the `Addendum to:` line to
   name `<NN>.md`, and that first handback to exist with a terminal Status.
   Only its Status line is read, never its sections (shared check:
   `addendum_link_failures` in `harness/scripts/handback_validation.py`).
 - **Ingest:** on its own, with the same command and the addendum's path; the
   script never touches `## Dispatched` for an addendum (the first handback
   settled that row), and an `OPEN` addendum ingests nothing.
+- **Ingested once:** each non-`OPEN` addendum ingest records `<NN>-add<k>` on
+  the state file's optional `- Addenda ingested:` log line, in the same write
+  as its rows; a second ingest of a listed addendum fails closed with the
+  state untouched (`--check` included), so its ADD rows are never stamped
+  twice.
+- **Abandoning an addendum** costs one line more than a first handback: the
+  `Status: ABANDONED` line, the `Addendum to:` line, and one sentence. The
+  Stop hook checks the link even when `ABANDONED`, because the ingest does.
 
 ## What the handback replaces
 

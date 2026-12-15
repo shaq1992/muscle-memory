@@ -229,6 +229,61 @@ class TestCodeReviewLine(ValidateStateEnv):
         self.assert_fails(doc, "'- Last code review:' appears 2 times")
 
 
+class TestCodeReviewSha256(TestCodeReviewLine):
+    """Code review 01 finding 5 (E042): a repo using SHA-256 object IDs
+    writes a 64-hex commit in the code-review line."""
+
+    def test_code_review_line_accepts_sha256(self):
+        # Prevents: check 6 reporting 'unparseable' on every validation after
+        # the first review in a `git init --object-format=sha256` repo.
+        self.assert_valid(self.with_line(
+            "- Last code review: " + "b" * 64 + "; sessions since: 0"))
+
+    def test_code_review_sha_length_bounds(self):
+        # Prevents: the widened pattern accepting any hex run.
+        for bad in ("b" * 65, "b" * 6):
+            self.assert_fails(
+                self.with_line("- Last code review: " + bad +
+                               "; sessions since: 0"),
+                "unparseable '- Last code review:' line")
+
+
+class TestAddendaIngestedLine(TestCodeReviewLine):
+    """The optional '- Addenda ingested: <NN>-add<k>, ...' line in
+    ## Orchestrator log: the ingest's durable mark of every addendum it
+    applied, so a second ingest of one is refused (code review 01
+    finding 1, E042)."""
+
+    def test_state_without_addenda_line_validates(self):
+        # Prevents: older state files failing validation (E004).
+        self.assertNotIn("Addenda ingested", WELL_FORMED)
+        self.assert_valid(WELL_FORMED)
+
+    def test_addenda_line_forms_validate(self):
+        # Prevents: the one- and many-entry forms being rejected.
+        self.assert_valid(self.with_line("- Addenda ingested: 06-add1"))
+        self.assert_valid(self.with_line(
+            "- Addenda ingested: 06-add1, 06-add2, 112-add10"))
+
+    def test_malformed_addenda_line_fails(self):
+        # Prevents: a hand-mangled mark that the ingest cannot read, which
+        # would silently re-allow a double ingest.
+        for bad in (
+            "- Addenda ingested: 06",
+            "- Addenda ingested: 06-add0",
+            "- Addenda ingested: 06-add1 06-add2",
+            "- Addenda ingested:",
+        ):
+            self.assert_fails(
+                self.with_line(bad), "unparseable '- Addenda ingested:' line")
+
+    def test_duplicate_addenda_line_fails(self):
+        # Prevents: two mark lines, of which the ingest would read only one.
+        doc = self.with_line(
+            "- Addenda ingested: 06-add1\n- Addenda ingested: 07-add1")
+        self.assert_fails(doc, "'- Addenda ingested:' appears 2 times")
+
+
 class TestUsage(ValidateStateEnv):
 
     def test_missing_argument_exits_2(self):

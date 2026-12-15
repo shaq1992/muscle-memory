@@ -690,3 +690,73 @@ class TestAddendumHandback(IngestEnv):
             capture_output=True, text=True, timeout=30)
         self.assert_failed_untouched(r)
         self.assertIn("FAIL args", r.stdout)
+
+
+class TestAddendumIngestedOnce(TestAddendumHandback):
+    """Code review 01 finding 1 (E042): an addendum ingested twice stamped
+    its ADD rows twice. The ingest now leaves a durable mark in the state
+    file's ## Orchestrator log -- '- Addenda ingested: <NN>-add<k>, ...' --
+    in the same atomic write, and refuses a second ingest of a marked one."""
+
+    def ingest_twice(self, *extra):
+        self.write_first()
+        first = self.run_addendum(addendum_text())
+        self.assert_ok(first)
+        after_first = self.state_text()
+        second = self.run_addendum(addendum_text(), *extra)
+        return after_first, second
+
+    def test_addendum_second_ingest_refused(self):
+        # Prevents: a held SendMessage arriving after the user already told
+        # the orchestrator by hand, so 03-add1.md is ingested twice and its
+        # row is stamped as both E004 and E005.
+        after_first, second = self.ingest_twice()
+        self.assertIn("- Addenda ingested: 03-add1", after_first,
+                      "the first ingest must leave the durable mark")
+        self.assertEqual(1, second.returncode, second.stdout)
+        self.assertIn("FAIL addendum", second.stdout)
+        self.assertIn("already ingested", second.stdout)
+        self.assertEqual(after_first, self.state_text(),
+                         "a refused second ingest must leave state untouched")
+        self.assertEqual(1, self.state_text().count("Addendum fact from extra"))
+
+    def test_addendum_second_ingest_refused_in_check_mode(self):
+        # Prevents: --check printing OK for an already-ingested addendum, so
+        # the session's own check and the orchestrator's lock (b) pass it.
+        after_first, second = self.ingest_twice("--check")
+        self.assertEqual(1, second.returncode, second.stdout)
+        self.assertIn("already ingested", second.stdout)
+        self.assertEqual(after_first, self.state_text())
+
+    def test_addendum_ingest_appends_to_existing_mark(self):
+        # Prevents: a second, different addendum overwriting the mark (so the
+        # first could be ingested again) or writing a second mark line.
+        self.write_first()
+        self.assert_ok(self.run_addendum(addendum_text()))
+        add2 = self.handbacks / "{0}-add2.md".format(SESSION)
+        add2.write_text(addendum_text(), encoding="utf-8")
+        r = subprocess.run(
+            [sys.executable, str(INGEST), "--state", str(self.state),
+             str(add2), "--date", DATE],
+            capture_output=True, text=True, timeout=30)
+        self.assert_ok(r)
+        state = self.state_text()
+        self.assertEqual(1, state.count("- Addenda ingested:"))
+        self.assertIn("- Addenda ingested: 03-add1, 03-add2", state)
+
+    def test_abandoned_addendum_is_marked_too(self):
+        # Prevents: an ABANDONED addendum (no rows) being re-ingestable --
+        # every non-OPEN addendum ingest is marked.
+        self.write_first()
+        text = ("Status: ABANDONED\nAddendum to: docs/orchestration/{0}/"
+                "handbacks/{1}.md\n\nStopped; nothing more was "
+                "changed.\n").format(PLAN, SESSION)
+        self.assert_ok(self.run_addendum(text))
+        self.assertIn("- Addenda ingested: 03-add1", self.state_text())
+        self.assertEqual(1, self.run_addendum(text).returncode)
+
+    def test_first_handback_ingest_never_writes_the_mark(self):
+        # Prevents: the mark appearing for a plain <NN>.md ingest.
+        r = self.run_ingest(handback_text(delta="ADD\n\n" + FIRST_ROW))
+        self.assert_ok(r)
+        self.assertNotIn("Addenda ingested", self.state_text())
