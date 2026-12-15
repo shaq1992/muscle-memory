@@ -702,6 +702,30 @@ class TestAddendumHandback(IngestEnv):
                 self.assertIn("{0}.md".format(SESSION), r.stdout)
                 self.assertNotIn("FAIL", r.stdout)
 
+    def test_abandoned_addendum_with_delta_first_missing_or_open_fails(self):
+        # Code review 03 finding 1 (E054). Prevents: an ABANDONED addendum's
+        # Delta rows being applied when its first handback is missing (rows
+        # for a session never ingested) or OPEN (the reopened first handback
+        # later ingested with the same work, so the rows land twice).
+        for label, first in (("missing", None), ("OPEN", "OPEN")):
+            with self.subTest(case=label):
+                if self.handback.exists():
+                    self.handback.unlink()
+                if first:
+                    self.write_first(handback_text(status=first))
+                r = self.run_addendum(addendum_text(status="ABANDONED"))
+                self.assert_failed_untouched(r)
+                self.assertIn("FAIL addendum", r.stdout)
+                self.assertIn("{0}.md".format(SESSION), r.stdout)
+
+    def test_abandoned_addendum_delta_none_first_missing_warns(self):
+        # Prevents: the fix treating a written-out '## Delta' holding only
+        # 'none' as rows, so a sectioned abandon is refused like one with rows.
+        r = self.run_addendum(addendum_text(status="ABANDONED", delta="none"))
+        self.assert_ok(r)
+        self.assertIn("WARN addendum", r.stdout)
+        self.assertNotIn("FAIL", r.stdout)
+
     def test_abandoned_addendum_wrong_link_still_fails(self):
         # Prevents: the relaxation dropping the link-line check, so an
         # abandoned addendum naming another session's handback is accepted.
