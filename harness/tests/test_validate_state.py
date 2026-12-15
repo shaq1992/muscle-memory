@@ -185,6 +185,50 @@ class TestMalformations(ValidateStateEnv):
         self.assert_fails(doc, "splits into 6 cells")
 
 
+class TestCodeReviewLine(ValidateStateEnv):
+    """The optional '- Last code review:' line in ## Orchestrator log: the
+    orchestrator's durable record of the last reviewed commit and the count
+    of code-merging sessions since (state_schema.md)."""
+
+    def with_line(self, line):
+        return WELL_FORMED.replace(
+            "- Next row ID: E003\n", "- Next row ID: E003\n" + line + "\n")
+
+    def test_state_without_code_review_line_validates(self):
+        # Prevents: every state file written before the line existed failing
+        # validation (E004 backward compatibility). WELL_FORMED has no line.
+        self.assertNotIn("Last code review", WELL_FORMED)
+        self.assert_valid(WELL_FORMED)
+
+    def test_code_review_line_forms_validate(self):
+        # Prevents: the two legal forms (seeded, and after a review) being
+        # rejected.
+        self.assert_valid(self.with_line(
+            "- Last code review: none; sessions since: 0"))
+        self.assert_valid(self.with_line(
+            "- Last code review: 4e41731; sessions since: 3"))
+        self.assert_valid(self.with_line(
+            "- Last code review: " + "a" * 40 + "; sessions since: 12"))
+
+    def test_malformed_code_review_line_fails(self):
+        # Prevents: a hand-mangled line passing, which a resumed orchestrator
+        # could not parse after compaction (wrong reviewed point or count).
+        for bad in (
+            "- Last code review: 4e41731; sessions since: many",
+            "- Last code review: HEAD; sessions since: 2",
+            "- Last code review: 4e41731",
+        ):
+            self.assert_fails(
+                self.with_line(bad), "unparseable '- Last code review:' line")
+
+    def test_duplicate_code_review_line_fails(self):
+        # Prevents: two conflicting last-reviewed points in one log.
+        doc = self.with_line(
+            "- Last code review: none; sessions since: 0\n"
+            "- Last code review: 4e41731; sessions since: 1")
+        self.assert_fails(doc, "'- Last code review:' appears 2 times")
+
+
 class TestUsage(ValidateStateEnv):
 
     def test_missing_argument_exits_2(self):
