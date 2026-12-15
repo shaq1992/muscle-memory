@@ -1,0 +1,384 @@
+#!/usr/bin/env python3
+"""Harness status line for Claude Code (statusLine command).
+
+Claude Code runs this after every assistant message (debounced 300 ms; an
+in-flight run is cancelled when a new one starts) and pipes a JSON document
+to it on stdin. Whatever it prints becomes the status line, one row per
+printed line; a non-zero exit or empty output blanks the line. Input source:
+code.claude.com/docs/en/statusline, confirmed by a live capture on Claude Code
+2.1.347. Keys read (all optional; any may be absent or null):
+
+    model.display_name / model.id     effort.level
+    context_window.used_percentage    (null before the first reply and after
+                                       /compact; measured against the
+                                       auto-compact window)
+    context_window.current_usage.{input_tokens, cache_read_input_tokens,
+                                  cache_creation_input_tokens}
+    prompt_cache.hit_ratio            (fallback for the cache share)
+    cost.total_cost_usd               session_id
+    workspace.project_dir / workspace.current_dir / cwd
+
+Output:
+
+    line 1  <model> (<effort>) | <context bar> NN% | cache NN% | $N.NN | <branch>[*]
+    line 2  only when a plan shows -- see plan_line() for which plan:
+            plan <name> . sNN <status> [. handback waiting]
+            or: N plans active [. handback waiting: <plan>, ...]
+
+Rules: standard library only, no network; the single git call is capped at
+GIT_TIMEOUT seconds; it NEVER raises -- any failure degrades to a minimal
+line and exit 0, never a traceback. NO_COLOR (any value) drops the colours.
+
+Plan detection reads the harness's own files under the project dir:
+  1. .claude/handback_<sid>_session.json or grill_handback_<sid>_session.json
+     (this window is a dispatched session; key contract owned by
+     hooks/arm_handback_marker.py) -> that plan and session number;
+  2. .claude/orchestrator_*_session.json whose session_id is this session
+     (this window is an orchestrator; contract owned by
+     commands/orchestrator.md) -> that plan;
+  3. otherwise every docs/orchestration/*_state.md whose header says
+     "Status: ACTIVE" (harness/templates/state_schema.md): one shows in full,
+     several show a count plus the plans with a handback waiting.
+A plan whose state file is not ACTIVE never shows. "Handback waiting" = a
+## Dispatched row whose handback file already carries a terminal Status
+(PARTIAL, ABANDONED, COMPLETE): finished, not yet ingested.
+"""
+
+import json
+import os
+import re
+import subprocess
+import sys
+
+GIT_TIMEOUT = 1.0
+BAR_CELLS = 10
+YELLOW_AT = 60
+RED_AT = 85
+TERMINAL = ("PARTIAL", "ABANDONED", "COMPLETE")
+SESSION_ID_UNSAFE_RE = re.compile(r"[^A-Za-z0-9_-]")
+STATUS_RE = re.compile(r"^Status:\s*([A-Za-z]+)")
+MAX_READ = 200000
+
+USE_COLOR = "NO_COLOR" not in os.environ
+
+
+def paint(text, code):
+    if not USE_COLOR:
+        return text
+    return "\033[{0}m{1}\033[0m".format(code, text)
+
+
+def get(data, *path):
+    """Nested dict lookup that never raises; None when any step is missing."""
+    cur = data
+    for key in path:
+        if not isinstance(cur, dict):
+            return None
+        cur = cur.get(key)
+    return cur
+
+
+def number(value):
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return None
+    return value
+
+
+def text(value):
+    return value if isinstance(value, str) and value.strip() else None
+
+
+# -- line 1 -----------------------------------------------------------------
+
+
+def model_part(data):
+    name = text(get(data, "model", "display_name")) or text(get(data, "model", "id"))
+    name = name or "claude"
+    effort = text(get(data, "effort", "level"))
+    return "{0} ({1})".format(name, effort) if effort else name
+
+
+def context_part(data):
+    pct = number(get(data, "context_window", "used_percentage"))
+    if pct is None:
+        return None
+    pct = max(0, min(100, int(round(pct))))
+    filled = int(round(pct * BAR_CELLS / 100.0))
+    bar = "█" * filled + "░" * (BAR_CELLS - filled)
+    code = "31" if pct >= RED_AT else "33" if pct >= YELLOW_AT else "32"
+    return paint("{0} {1}%".format(bar, pct), code)
+
+
+def cache_part(data):
+    usage = get(data, "context_window", "current_usage")
+    share = None
+    if isinstance(usage, dict):
+        read = number(usage.get("cache_read_input_tokens")) or 0
+        made = number(usage.get("cache_creation_input_tokens")) or 0
+        fresh = number(usage.get("input_tokens")) or 0
+        total = read + made + fresh
+        if total > 0:
+            share = read / float(total)
+    if share is None:
+        share = number(get(data, "prompt_cache", "hit_ratio"))
+    if share is None:
+        return None
+    return "cache {0}%".format(int(round(max(0.0, min(1.0, share)) * 100)))
+
+
+def cost_part(data):
+    cost = number(get(data, "cost", "total_cost_usd"))
+    if cost is None:
+        return None
+    return "${0:.2f}".format(cost)
+
+
+def git_part(directory):
+    if not directory or not os.path.isdir(directory):
+        return None
+    try:
+        proc = subprocess.run(
+            [
+                "git",
+                "--no-optional-locks",
+                "-C",
+                directory,
+                "status",
+                "--porcelain=v2",
+                "--branch",
+                "--untracked-files=normal",
+            ],
+            capture_output=True,
+            timeout=GIT_TIMEOUT,
+        )
+    except Exception:
+        return None
+    if proc.returncode != 0:
+        return None
+    branch = None
+    dirty = False
+    for raw in proc.stdout.decode("utf-8", "replace").splitlines():
+        if raw.startswith("# branch.head "):
+            branch = raw[len("# branch.head "):].strip()
+        elif raw and not raw.startswith("#"):
+            dirty = True
+    if not branch:
+        return None
+    if branch == "(detached)":
+        branch = "detached"
+    return branch + ("*" if dirty else "")
+
+
+# -- line 2 -----------------------------------------------------------------
+
+
+def read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as fh:
+            return fh.read(MAX_READ)
+    except Exception:
+        return None
+
+
+def read_json(path):
+    content = read_text(path)
+    if content is None:
+        return None
+    try:
+        value = json.loads(content)
+    except Exception:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def header_status(content):
+    """First 'Status: X' line before the first '## ' heading."""
+    for line in content.splitlines():
+        if line.startswith("## "):
+            return None
+        match = STATUS_RE.match(line.strip())
+        if match:
+            return match.group(1).upper()
+    return None
+
+
+def dispatched_rows(content):
+    """[(session_number, handback_path, row_status)] from ## Dispatched."""
+    rows = []
+    inside = False
+    for line in content.splitlines():
+        if line.startswith("## "):
+            inside = line.strip() == "## Dispatched"
+            continue
+        if not inside or not line.strip().startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if len(cells) < 4 or not re.match(r"^\d+$", cells[0]):
+            continue
+        rows.append((cells[0], cells[2], cells[3]))
+    return rows
+
+
+def resolve(project, path):
+    if not path:
+        return None
+    return path if os.path.isabs(path) else os.path.join(project, path)
+
+
+def handback_status(project, path):
+    content = read_text(resolve(project, path)) if path else None
+    if content is None:
+        return None
+    return header_status(content)
+
+
+def load_plan(project, name):
+    """{'name', 'rows': [(nn, hb_status_or_None, row_status)]} or None
+    when the plan has no readable ACTIVE state file."""
+    if not name or not re.match(r"^[A-Za-z0-9._-]+$", name):
+        return None
+    content = read_text(os.path.join(project, "docs", "orchestration", name + "_state.md"))
+    if content is None or header_status(content) != "ACTIVE":
+        return None
+    rows = []
+    for nn, hb_path, row_status in dispatched_rows(content):
+        rows.append((nn, handback_status(project, hb_path), row_status))
+    return {"name": name, "rows": rows}
+
+
+def waiting(plan):
+    return any(hb in TERMINAL for _, hb, _ in plan["rows"])
+
+
+def session_label(nn, hb_status, row_status):
+    status = hb_status or (row_status.split()[0] if row_status.split() else "")
+    return "s{0} {1}".format(nn, status).strip()
+
+
+def describe(plan, session_number=None):
+    parts = ["plan " + plan["name"]]
+    rows = plan["rows"]
+    chosen = None
+    if session_number is not None:
+        for row in rows:
+            if row[0] == session_number or row[0].lstrip("0") == session_number.lstrip("0"):
+                chosen = row
+    elif rows:
+        chosen = max(rows, key=lambda r: int(r[0]))
+    if chosen:
+        parts.append(session_label(*chosen))
+    elif session_number is not None:
+        parts.append("s{0}".format(session_number))
+    if waiting(plan):
+        parts.append(paint("handback waiting", "1;33"))
+    return " · ".join(parts)
+
+
+def own_marker_plan(project, session_id):
+    """(plan_name, session_number_or_None) from this session's own marker."""
+    claude_dir = os.path.join(project, ".claude")
+    safe = SESSION_ID_UNSAFE_RE.sub("_", session_id)
+    for prefix in ("handback", "grill_handback"):
+        marker = read_json(os.path.join(claude_dir, "{0}_{1}_session.json".format(prefix, safe)))
+        if marker and marker.get("session_id") == session_id and text(marker.get("plan_name")):
+            nn = marker.get("session_number")
+            return marker["plan_name"], (str(nn) if nn is not None else None)
+    try:
+        names = sorted(os.listdir(claude_dir))
+    except Exception:
+        return None
+    for name in names:
+        if name.startswith("orchestrator_") and name.endswith("_session.json"):
+            marker = read_json(os.path.join(claude_dir, name))
+            if marker and marker.get("session_id") == session_id and text(marker.get("plan_name")):
+                return marker["plan_name"], None
+    return None
+
+
+def plan_line(project, session_id):
+    if not project or not os.path.isdir(project):
+        return None
+    if session_id:
+        mine = own_marker_plan(project, session_id)
+        if mine:
+            plan = load_plan(project, mine[0])
+            return describe(plan, mine[1]) if plan else None
+    orch = os.path.join(project, "docs", "orchestration")
+    try:
+        names = sorted(os.listdir(orch))
+    except Exception:
+        return None
+    plans = []
+    for name in names:
+        if name.endswith("_state.md"):
+            plan = load_plan(project, name[: -len("_state.md")])
+            if plan:
+                plans.append(plan)
+    if not plans:
+        return None
+    if len(plans) == 1:
+        return describe(plans[0])
+    line = "{0} plans active".format(len(plans))
+    waiting_names = [p["name"] for p in plans if waiting(p)]
+    if waiting_names:
+        line += " · " + paint("handback waiting: " + ", ".join(waiting_names), "1;33")
+    return line
+
+
+# -- main -------------------------------------------------------------------
+
+
+def build(data):
+    project = (
+        text(get(data, "workspace", "project_dir"))
+        or text(os.environ.get("CLAUDE_PROJECT_DIR"))
+        or text(data.get("cwd"))
+        or os.getcwd()
+    )
+    current = text(get(data, "workspace", "current_dir")) or text(data.get("cwd")) or project
+    first = [model_part(data)]
+    for part in (context_part(data), cache_part(data), cost_part(data), git_part(current)):
+        if part:
+            first.append(part)
+    lines = [" | ".join(first)]
+    session_id = text(data.get("session_id"))
+    second = plan_line(project, session_id)
+    if second:
+        lines.append(second)
+    return lines
+
+
+def emit(lines):
+    out = "\n".join(lines) + "\n"
+    try:
+        sys.stdout.buffer.write(out.encode("utf-8"))
+        sys.stdout.flush()
+    except Exception:
+        pass
+
+
+def main():
+    data = {}
+    try:
+        raw = sys.stdin.buffer.read().decode("utf-8", "replace")
+        parsed = json.loads(raw) if raw.strip() else {}
+        if isinstance(parsed, dict):
+            data = parsed
+    except Exception:
+        data = {}
+    try:
+        lines = build(data)
+    except Exception:
+        try:
+            lines = [model_part(data)]
+        except Exception:
+            lines = ["claude"]
+    emit(lines)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except BaseException:
+        sys.exit(0)
