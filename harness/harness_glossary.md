@@ -55,10 +55,18 @@ words gets no entry.
   pushes: allowed only when the resolved remote URL matches the
   `harness_push_remote` preference key; key absent = ALL harness pushes blocked
   (the recipient posture -- recipients never set the key).
-- **install tier** -- Which of the two install methods a harness recipient used,
-  detected deterministically by `.claude/.git`: clone (the clone IS the versioning;
-  `git pull` upgrades) vs zip (no git; re-extract upgrades). The method IS the
-  version-control choice -- there is no separate posture question.
+- **install tier** -- Which install method a harness recipient used, detected
+  deterministically: clone (`.claude/.git`; `git pull` upgrades), zip (no git;
+  re-extract upgrades) or plugin (no harness in `.claude/`, the plugin `mm` loaded;
+  `claude plugin update` upgrades). The method IS the version-control choice --
+  there is no separate posture question.
+- **plugin install** -- The harness as the Claude Code plugin `mm@muscle-memory`,
+  installed once per laptop; each project then runs `/on_board`. A clone project
+  switches with `/mm:migrate`, which moves the clone into
+  `.claude/mm-clone-backup-<date>/`. Detail: `harness/INSTALL.md`.
+- **MM_HOME** -- The harness folder for the current session: `.claude` in a clone,
+  the plugin's folder in a plugin install, exported by the SessionStart hook.
+  Commands write harness paths as `${MM_HOME:-.claude}/...` so one text serves both.
 
 - **SIM notebook** -- The optional memory of the self-improvement loop: a private
   data-only repo of append-only problem, attempt, link and session records, plus a

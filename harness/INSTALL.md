@@ -1,6 +1,6 @@
 # INSTALL.md -- Recipient Install Guide
 
-How to get the portable workflow harness into your project. Two install paths, one
+How to get the portable workflow harness into your project. Three install paths, one
 onboarding command. This guide is project-agnostic; the deep reference is
 `harness/USER_MANUAL.md`, and the landing-page overview is the repo's `README.md`.
 
@@ -13,7 +13,84 @@ onboarding command. This guide is project-agnostic; the deep reference is
 - **python3** (stdlib only, no packages). Powers the deterministic git guardrails.
   If it is missing, /on_board explains, asks permission, and installs it for you.
 
-## Path A -- Clone install (recommended when you have repo access)
+## Plugin install (recommended)
+
+The harness ships as the Claude Code plugin `mm`, from the marketplace
+`muscle-memory` that lives in the harness repo.
+
+1. **Once per laptop**, in your own terminal:
+   ```
+   claude plugin marketplace add shaq1992/muscle-memory
+   claude plugin install mm@muscle-memory
+   ```
+   (In a session: `/plugin marketplace add shaq1992/muscle-memory`, then
+   `/plugin install mm@muscle-memory`.) The plugin is installed for your user, so
+   every project sees it; its hooks stay silent in a project that has no
+   `.claude/preferences.md`.
+2. **Once per project**, open a Claude Code session at the project root and run:
+   ```
+   /on_board
+   ```
+   It detects the plugin tier and runs the plugin's setup script instead of
+   `/bootstrap_to_custom_commands` (which, in a plugin install, only points you
+   here). The script writes `.claude/preferences.md`, a root `CLAUDE.md`, `docs/`,
+   `context/`, the `.gitignore` lines and `.claude/settings.json` -- the secret-file
+   read blocks, the branch-delete allowance and a status line pointing at the
+   plugin's copy (a status line of your own is kept). It never overwrites an
+   existing file and adds no hook lines: the plugin carries the hooks. It refuses
+   if the project still has a harness clone in `.claude/` (see "Switching a clone
+   project to the plugin" below).
+3. Start a **new session** in the project. The plugin's SessionStart hook sets
+   `$MM_HOME` to the plugin's folder (commands read harness files through
+   `${MM_HOME:-.claude}/...`), and the status line appears.
+
+**Short names.** Commands keep their bare names (`/orchestrator`,
+`/grill_and_implement`, `/on_board`, ...); `/mm:<name>` also works and always
+reaches the plugin's copy. Agents are listed as `mm:<agent>` (for example
+`mm:investigator`); the commands name both forms, so nothing changes for you.
+
+**Updating.** Auto-update is off by default for this marketplace. To update:
+```
+claude plugin marketplace update muscle-memory
+claude plugin update mm@muscle-memory
+```
+then start a new session. Only a release whose version number changed reaches you.
+To have updates arrive on their own, run `/plugin`, open **Marketplaces**, select
+`muscle-memory` and turn auto-update on.
+
+**Blocked by policy.** Managed settings (set by an organization, also from claude.ai
+by an org Owner) can block outside marketplaces and plugin loading; you then see a
+"blocked by enterprise policy" message. Use the clone install below: it is not a
+marketplace, and it keeps working.
+
+## Switching a clone project to the plugin
+
+A project with a clone install keeps working after you install the plugin: while the
+clone's hooks are wired, the plugin's hooks stand down, so no hook runs twice, and a
+new session shows a one-line notice suggesting the switch. To switch, open a session
+at the project root and type `/mm:migrate` (a bare `/migrate` there reaches the
+clone's copy, which only tells you to type `/mm:migrate`). It prints a plan and
+writes nothing until you say yes. Then it:
+
+1. copies every file it will change into `.claude/mm-clone-backup-<date>/originals/`;
+2. removes the harness hook lines from `.claude/settings.json` and
+   `.claude/settings.local.json` (your own hooks stay) and points the status line at
+   the plugin's copy (your own status line is kept);
+3. waits about 20 seconds, so Claude Code reloads its hook settings while the old
+   hook files still exist;
+4. moves the clone's `commands/`, `agents/`, `hooks/`, `harness/`, its `.git` (with
+   any local commits) and its other tracked files into
+   `.claude/mm-clone-backup-<date>/`; files of your own inside those folders stay;
+5. rewrites old harness pointers (`.claude/harness/...`, `.claude/commands/...` and
+   the like) in `CLAUDE.md` and `.claude/preferences.md` to `${MM_HOME:-.claude}/...`.
+
+`preferences.md`, the settings files, session markers, `CLAUDE.md`, `docs/` and
+`context/` stay where they are. Nothing is deleted; re-running finds nothing to do.
+Start a **new session** afterwards. Delete the backup folder by hand once the plugin
+works for you, or move items back out of it to undo. Updates then come from
+`claude plugin update`, not `git pull`.
+
+## Path A -- Clone install (works everywhere, including where the plugin is blocked)
 
 1. At your project root:
    ```
@@ -31,8 +108,8 @@ and upgrading is `git pull` in `.claude/` followed by re-running
 nothing of yours). There is no fork and no push story: a recipient's harness cannot
 push (the push guard fails closed without the author-only `harness_push_remote` key).
 
-While the harness repo is private, cloning needs per-person read access -- the zip
-below is the no-access hand-off.
+The clone install keeps working next to the plugin, and it is the fallback where
+managed settings block the plugin marketplace (see "Blocked by policy" above).
 
 ## Path B -- Zip install (no git, no repo access needed)
 
@@ -52,10 +129,12 @@ still works, reporting old/new excerpts instead of git diffs.
 
 ## What /on_board does
 
-The single funnel after either path: verifies the prerequisites above (with a
+The single funnel after any path: verifies the prerequisites above (with a
 permission-gated python install offer if needed), detects your install tier
-(`.claude/.git` present = clone, absent = zip) and states its consequences, invokes
-`/bootstrap_to_custom_commands` to generate the per-project scaffolding, elicits your
+(`.claude/.git` present = clone, `.claude/harness/` without git = zip, neither but
+the plugin present = plugin) and states its consequences, generates the per-project
+scaffolding (through `/bootstrap_to_custom_commands` in a clone or zip install,
+through the plugin's setup script in a plugin install), elicits your
 `preferences.md` values, offers a guided (opt-in, never silent) CLAUDE.md fill,
 gives a short tour, and ends with a self-check run of the guardrail test suite plus
 "harness vX.Y installed".
@@ -100,6 +179,8 @@ project -- no /on_board needed):
 
 ## Upgrading
 
+- **Plugin:** `claude plugin marketplace update muscle-memory`, then
+  `claude plugin update mm@muscle-memory`, then a new session (see "Updating" above).
 - **Clone tier:** `cd .claude && git pull`, then re-run
   `/bootstrap_to_custom_commands` (idempotent) to pick up any new wiring. Your
   preferences.md, settings.json, and CLAUDE.md are never overwritten.
