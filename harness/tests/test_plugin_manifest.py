@@ -16,7 +16,8 @@ version is kept equal to the VERSION file, verbatim. These tests pin:
 4. the marketplace entry carries no `version` of its own (plugin.json wins
    silently, so a second copy could only drift);
 5. `claude plugin validate --strict` passes on a copy of the shippable tree
-   (what git publishes, without local-only excluded files) and on the
+   (what git publishes, without local-only excluded files; the whole
+   folder where it has no .git, as in the plugin cache) and on the
    marketplace manifest -- skipped where the `claude` CLI is not installed
    (the tests-only GitHub Action has none).
 
@@ -75,24 +76,50 @@ class MarketplaceManifestTest(unittest.TestCase):
             )
 
 
-def _copy_shippable_tree(dest):
-    """Copy the files git would publish (tracked, plus untracked files that
-    are not ignored) into dest. Validating the working tree directly would
-    also see local-only files kept out through .git/info/exclude (a
-    maintainer's CLAUDE.md, docs/), which never reach a plugin user."""
+def _copy_shippable_tree(dest, root=HARNESS_ROOT):
+    """Copy the files that ship into dest. In a git checkout that is what git
+    would publish (tracked, plus untracked files that are not ignored):
+    validating the working tree directly would also see local-only files kept
+    out through .git/info/exclude (a maintainer's CLAUDE.md, docs/), which
+    never reach a plugin user. A folder with no .git of its own -- the plugin
+    cache, a zip install -- already is the shipped tree, so it is copied
+    whole, minus Python bytecode."""
+    if not (root / ".git").exists():
+        shutil.copytree(root, dest, ignore=shutil.ignore_patterns("__pycache__"))
+        return
     listed = subprocess.run(
         ["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"],
-        cwd=HARNESS_ROOT,
+        cwd=root,
         capture_output=True,
         check=True,
     ).stdout.decode("utf-8")
     for rel in filter(None, listed.split("\0")):
-        src = HARNESS_ROOT / rel
+        src = root / rel
         if not src.is_file():  # deleted in the working tree
             continue
         target = dest / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, target)
+
+
+class ShippableTreeCopyTest(unittest.TestCase):
+    def test_copies_a_tree_without_git_minus_bytecode(self):
+        # Prevents: the /on_board self-check going red in every plugin
+        # install. The plugin cache (and a zip install) is a plain copy with
+        # no .git, so `git ls-files` failed there with exit 128 and the
+        # validate test errored (B5 live check, item 5).
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "cache"
+            (root / ".claude-plugin").mkdir(parents=True)
+            (root / ".claude-plugin" / "plugin.json").write_text("{}")
+            (root / "hooks" / "__pycache__").mkdir(parents=True)
+            (root / "hooks" / "x.py").write_text("")
+            (root / "hooks" / "__pycache__" / "x.cpython-312.pyc").write_text("")
+            dest = Path(tmp) / "copy"
+            _copy_shippable_tree(dest, root)
+            self.assertTrue((dest / ".claude-plugin" / "plugin.json").is_file())
+            self.assertTrue((dest / "hooks" / "x.py").is_file())
+            self.assertFalse((dest / "hooks" / "__pycache__").exists())
 
 
 @unittest.skipIf(shutil.which("claude") is None, "claude CLI not on PATH")

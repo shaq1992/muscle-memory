@@ -475,6 +475,17 @@ class Commands(unittest.TestCase):
         self.assertIn("plugin_project.py\" setup", text)
         self.assertIn("${CLAUDE_PLUGIN_DATA}", text)
 
+    def test_on_board_clone_tier_does_not_look_for_the_plugin_root(self):
+        # Prevents: a migrate hint that can never show. Live check (B5,
+        # session D): in a clone project with the plugin installed, bare
+        # /on_board runs the clone's copy, where ${CLAUDE_PLUGIN_ROOT} is
+        # always empty, so "if it names a folder, suggest /mm:migrate" was
+        # dead text. The plugin's SessionStart notice is what tells the user.
+        text = self.read("on_board.md")
+        tail = text[text.index("There is no posture question"):text.index("## Step 3")]
+        self.assertNotIn("CLAUDE_PLUGIN_ROOT", tail)
+        self.assertIn("/mm:migrate", tail)
+
     def test_bootstrap_stops_and_points_in_a_plugin_install(self):
         # Prevents: the clone bootstrap wiring .claude/hooks into a plugin
         # project's settings.json (double hooks, E062).
