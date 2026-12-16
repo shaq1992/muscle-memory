@@ -45,8 +45,7 @@ The harness ships as the Claude Code plugin `mm`, from the marketplace
    `${MM_HOME:-.claude}/...`), and the status line appears.
 
 **Short names.** Commands keep their bare names (`/orchestrator`,
-`/grill_and_implement`, `/on_board`, ...); `/mm:<name>` also works and always
-reaches the plugin's copy. Agents are listed as `mm:<agent>` (for example
+`/grill_and_implement`, `/on_board`, ...): type those. Agents are listed as `mm:<agent>` (for example
 `mm:investigator`); the commands name both forms, so nothing changes for you.
 
 **Updating.** Auto-update is off by default for this marketplace. To update:
@@ -80,12 +79,19 @@ writes nothing until you say yes. Then it:
    hook files still exist;
 4. moves the clone's `commands/`, `agents/`, `hooks/`, `harness/`, its `.git` (with
    any local commits) and its other tracked files into
-   `.claude/mm-clone-backup-<date>/`; files of your own inside those folders stay;
+   `.claude/mm-clone-backup-<date>/`; files of your own inside those folders stay. A
+   do-nothing stand-in stays under each moved hook file's name in `.claude/hooks/`,
+   so a hook Claude Code still runs from the old settings exits quietly instead of
+   blocking; the plugin removes the stand-ins in a later session, once no clone
+   wiring is left;
 5. rewrites old harness pointers (`.claude/harness/...`, `.claude/commands/...` and
-   the like) in `CLAUDE.md` and `.claude/preferences.md` to `${MM_HOME:-.claude}/...`.
+   the like) in `CLAUDE.md` and `.claude/preferences.md` to `${MM_HOME:-.claude}/...`,
+   but only for files the plugin ships and this step moves; a pointer to your own
+   command, agent or hook stays as it is.
 
 `preferences.md`, the settings files, session markers, `CLAUDE.md`, `docs/` and
-`context/` stay where they are. Nothing is deleted; re-running finds nothing to do.
+`context/` stay where they are. Nothing is deleted except the stand-ins; re-running
+clears any stand-ins left, then finds nothing to do.
 Start a **new session** afterwards. Delete the backup folder by hand once the plugin
 works for you, or move items back out of it to undo. Updates then come from
 `claude plugin update`, not `git pull`.
@@ -186,6 +192,12 @@ project -- no /on_board needed):
   preferences.md, settings.json, and CLAUDE.md are never overwritten.
 - **Zip tier:** re-extract a newer zip over `.claude/`, then re-run
   `/bootstrap_to_custom_commands`.
+
+**Upgrading to 8.1 (plugin).** 8.1 is the plugin release. A clone install upgrades
+with `git -C .claude pull` alone: the hook wiring has not changed since 8.0, so the
+bootstrap re-run is harmless but not needed. To move a clone project to the plugin
+instead, install the plugin and type `/mm:migrate` there (see "Switching a clone
+project to the plugin"). What is new in 8.1 is in `README.md` "Upgrading to 8.1".
 
 **Upgrading to 8.0 (status line).** 8.0 ships a status line,
 `.claude/hooks/statusline.py`. The re-run of `/bootstrap_to_custom_commands` above is

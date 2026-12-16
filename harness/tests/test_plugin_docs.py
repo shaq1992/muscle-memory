@@ -9,7 +9,10 @@ commands that install, update and switch to the plugin. These tests pin:
    repo shorthand the marketplace is added from;
 2. the README and INSTALL guide keep the plugin install, update, switch and
    clone-fallback notes, and the README keeps its "Upgrading to 8.0"
-   section; the manual and glossary keep their plugin entries.
+   section and its "Upgrading to 8.1" notes (with INSTALL); the manual and
+   glossary keep their plugin entries;
+3. README, INSTALL and the manual steer users to the short command names and
+   name a /mm: form only for /mm:migrate (E088).
 
 Stdlib-only (unittest); pytest collects these classes natively.
 """
@@ -90,6 +93,27 @@ class PluginSectionsInDocs(unittest.TestCase):
         # Prevents: the plugin notes replacing the 8.0 upgrade steps that
         # clone installs still need.
         self.assertIn("## Upgrading to 8.0", self.read(README))
+
+    def test_readme_and_install_have_upgrading_to_8_1(self):
+        # Prevents: the 8.1 release (E085) shipping with no upgrade note, so a
+        # clone user cannot tell what changes for them.
+        self.assertIn("## Upgrading to 8.1", self.read(README))
+        self.assertIn("Upgrading to 8.1", self.read(INSTALL))
+
+    def test_docs_steer_to_short_command_names(self):
+        # Prevents (E088): docs presenting /mm:<name> as an equal choice,
+        # which users would type and the handback marker hook does not see
+        # (code review 05, finding 2, not fixed). /mm:migrate stays where it
+        # is needed: from a clone project the bare name reaches the clone's
+        # own copy (E083).
+        for path in (README, INSTALL, MANUAL):
+            text = self.read(path)
+            with self.subTest(doc=path.name):
+                self.assertEqual([], re.findall(r"/mm:(?!migrate\b)[\w<]*", text))
+                self.assertNotIn("also work", text)
+                self.assertNotIn("also answer", text)
+        for path in (README, INSTALL):
+            self.assertIn("/mm:migrate", self.read(path))
 
     def test_manual_and_glossary_cover_the_plugin(self):
         # Prevents: /migrate missing from the commands reference, or the

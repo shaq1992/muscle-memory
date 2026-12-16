@@ -116,8 +116,8 @@ the single onboarding funnel. The install METHOD is the version-control choice:
   project: the plugin's hooks come from its own `hooks/hooks.json` (silent in a
   project without `.claude/preferences.md`), a SessionStart hook exports `$MM_HOME` =
   the plugin's folder to the Bash tool, and every command reads harness files as
-  `${MM_HOME:-.claude}/...`. Commands keep their bare names (`/orchestrator`) and
-  also answer to `/mm:<name>`; agents are listed as `mm:<agent>`, and each spawn site
+  `${MM_HOME:-.claude}/...`. Commands keep their bare names (`/orchestrator`):
+  type those; agents are listed as `mm:<agent>`, and each spawn site
   names both forms. Upgrade = `claude plugin marketplace update muscle-memory`, then
   `claude plugin update mm@muscle-memory`, then a new session; auto-update is off by
   default for this marketplace (turn it on under `/plugin` -> Marketplaces). Plugin
@@ -136,9 +136,14 @@ changes to `.claude/mm-clone-backup-<date>/originals/`, removes the harness hook
 from `.claude/settings.json` and `.claude/settings.local.json`, points `statusLine` at
 the plugin's data copy, waits 20 s for Claude Code to reload its hook settings, then
 moves the clone's trees, `.git` and other shipped files into
-`.claude/mm-clone-backup-<date>/` and rewrites harness path tokens in `CLAUDE.md` and
-`.claude/preferences.md` to `${MM_HOME:-.claude}/...`. It never deletes and a re-run is
-a no-op. Start a new session afterwards; delete the backup by hand when satisfied.
+`.claude/mm-clone-backup-<date>/`, leaving a do-nothing placeholder under each moved
+`.claude/hooks/*.py` name (old wiring still loaded exits 0 instead of blocking on a
+missing file), and rewrites a harness pointer in `CLAUDE.md` and
+`.claude/preferences.md` to `${MM_HOME:-.claude}/...` only when the plugin ships that
+path and it is gone from `.claude/` after the move (pointers to the project's own
+commands, agents and hooks stay). The plugin's SessionStart hook removes the
+placeholders on the next fresh start or resume once no clone wiring is left, and so
+does a re-run; nothing else is ever deleted, and after that a re-run is a no-op. Start a new session afterwards; delete the backup by hand when satisfied.
 
 `/on_board` verifies prerequisites (git repo, gh auth, a python interpreter -- with a
 permission-gated install offer and a one-time loud warning if declined, since the
