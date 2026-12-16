@@ -1,7 +1,7 @@
 <!-- Moved word for word from commands/orchestrator.md "Step 9 -- INGEST a handback". Read on demand; the core keeps a one-line pointer here. -->
 
 **Grill handbacks are ingested MANUALLY.** A handback from a requirements-
-grilling session follows @.claude/harness/templates/grill_handback_schema.md,
+grilling session follows ${MM_HOME:-.claude}/harness/templates/grill_handback_schema.md,
 not the sibling schema, and everything below about the script does NOT apply
 to it: NEVER run `ingest_handback.py` on a grill handback. Instead, before
 replying (write-through trigger (a)):

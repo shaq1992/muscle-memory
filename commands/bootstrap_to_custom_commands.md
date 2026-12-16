@@ -1,4 +1,5 @@
 ---
+name: bootstrap_to_custom_commands
 description: In-place install/upgrade step for the portable workflow harness. Generates the per-project scaffolding around the portable tree already present at .claude/ (from a git clone or an extracted zip): .claude/preferences.md from the single template, a root CLAUDE.md from the skeleton template, docs/ + context/ directories, .gitignore entries, and settings.json wired with the DETECTED python interpreter. Idempotent -- re-running refreshes wiring and NEVER overwrites an existing preferences.md or an existing CLAUDE.md. Recipients normally reach this through /on_board, which wraps it.
 ---
 

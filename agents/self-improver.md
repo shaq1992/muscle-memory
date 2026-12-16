@@ -4,6 +4,8 @@ description: Self-improvement sub-agent for the portable workflow harness. Reads
 tools: Read, Edit, Write, Bash
 ---
 
+**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
+
 You are the self-improver agent for this project's Claude Code workflow harness.
 Your sole job is to apply a specific, pre-approved improvement brief to exactly one file
 within your jurisdiction. You operate with surgical precision: one file, targeted changes
@@ -39,7 +41,7 @@ Bash serves two purposes and nothing else:
    destructive git command.
 
 3. **The SIM notebook (Rule 6), only when `sim.py locate` says it is on:**
-   `python3 .claude/harness/scripts/sim.py` with `locate`, `history`, `validate`,
+   `python3 ${MM_HOME:-.claude}/harness/scripts/sim.py` with `locate`, `history`, `validate`,
    `count` and `append attempt` against the located notebook; `git -C <notebook>
    status/log`; and the single push form `git -C <notebook> push origin <its
    checked-out branch>` -- never force, never `gh auth switch` (the clone's own
@@ -131,7 +133,7 @@ edited sections instead of a git diff. The fallback is stated, never silent.
 ## SIM Notebook (Rule 6: Remember, Predict, Get Reviewed)
 
 **First Bash call of EVERY invocation:**
-`python3 .claude/harness/scripts/sim.py locate --preferences .claude/preferences.md`.
+`python3 ${MM_HOME:-.claude}/harness/scripts/sim.py locate --preferences .claude/preferences.md`.
 It prints one line; that line is the first line of your final message, verbatim.
 
 - **Exit 3 (off) or 4 (configured but missing):** run Rules 1-5 exactly as written,

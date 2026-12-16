@@ -1,7 +1,10 @@
 ---
+name: grill_and_implement
 description: Lightweight grill-then-build for tasks too small for a full plan. Runs a mixed-style grilling capped at 8 questions, writes a short brief to docs/quick/<slug>_brief.md, gates go/no-go via AskUserQuestion, then implements in-session. Standalone it ends in a quick/<slug> PR the user merges; handed a prompt carrying an "## Orchestration" block it runs as an orchestrated session instead -- session branch, merge into the plan's accumulation branch, handback, no PR of its own (only an onward PR the prompt directs, which the user merges in-session).
 argument-hint: <slug> <task> (slug = short kebab-case slug max 20 chars; then describe the task + @file references) -- or paste / @-reference an orchestrated session prompt, which names this command itself
 ---
+
+**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
 
 Run a compressed grill-and-implement loop for the task described in $ARGUMENTS. This is
 the lightweight sibling of `/grilling_session` for work that fits in one session and does
@@ -112,7 +115,7 @@ indistinguishable from a session that was never dispatched.
 
    Get the session id by running `echo $CLAUDE_CODE_SESSION_ID` (Bash tool) -- never guess
    or invent one. Write the marker unconditionally, even if unsure whether the enforcing
-   hook is registered; the marker is inert without it. `.claude/hooks/enforce_handback.py`
+   hook is registered; the marker is inert without it. `${MM_HOME:-.claude}/hooks/enforce_handback.py`
    is the hook that reads it, and it removes the marker itself once the handback passes.
 
    Normally `hooks/arm_handback_marker.py` (a UserPromptSubmit hook, registered by
@@ -442,8 +445,8 @@ session sends ONE short message, and only when all of these hold (lock (a)):
    merge, no deployment still to confirm. `PARTIAL` and `ABANDONED` never send; they
    keep the manual hand-off.
 2. **The validator passes**, run by the session itself, both printing `OK`:
-   `python3 .claude/hooks/enforce_handback.py --check-receipt <handback path>` and
-   `python3 .claude/harness/scripts/ingest_handback.py --check --state <state file> <handback path>`
+   `python3 ${MM_HOME:-.claude}/hooks/enforce_handback.py --check-receipt <handback path>` and
+   `python3 ${MM_HOME:-.claude}/harness/scripts/ingest_handback.py --check --state <state file> <handback path>`
    (`--check` writes nothing). On a FAIL, fix the handback and run both again.
 3. **The user was asked first.** Ask through AskUserQuestion whether anything more is
    wanted before the orchestrator is told -- "Nothing more, tell the orchestrator"

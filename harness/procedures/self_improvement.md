@@ -31,7 +31,7 @@ values through this flow.
 
    ```python
    Agent(
-       subagent_type="self-improver",
+       subagent_type="self-improver",  # plugin install: "mm:self-improver"
        prompt="<approved brief bullets, each with specific file location and change needed>"
    )
    ```
@@ -59,7 +59,7 @@ values through this flow.
       new one, writes its prediction BEFORE editing, leaves the edit
       uncommitted and returns a `## Draft` (problem, prediction, diff, the
       cited problem's history).
-   b. **Review.** Spawn `Agent(subagent_type="sim-reviewer", ...)` with the
+   b. **Review.** Spawn `Agent(subagent_type="sim-reviewer", ...)` (`mm:sim-reviewer` in a plugin install) with the
       approved brief, the history, the draft diff and the prediction. It
       returns accept, revise or reject with reasons.
    c. **Revise once.** On `revise`, resume the same improver (SendMessage)

@@ -13,4 +13,4 @@
    in any other lane). The one-stamp rule and the `/grill_and_implement`
    insertion described in this step apply to the DEFAULT lane only. The lean
    handback and requirements doc the session writes are defined in
-   @.claude/harness/templates/grill_handback_schema.md, not restated here.
+   ${MM_HOME:-.claude}/harness/templates/grill_handback_schema.md, not restated here.

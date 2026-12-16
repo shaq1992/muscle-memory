@@ -10,7 +10,7 @@ parameters (plan name, phase number, branch names, learnings path).
 
 Follow `harness/procedures/self_improvement.md`: collect a 3-5 bullet structural
 brief about the prompt-writer command itself, surface it for user approval, and
-spawn the self-improver sub-agent if approved (one-level drift cascade). If no
+spawn the self-improver sub-agent (`self-improver`, or `mm:self-improver` in a plugin install) if approved (one-level drift cascade). If no
 structural issues were found, state that explicitly -- do not fabricate
 findings. Project- and plan-specific notes do NOT go in the brief; they go in
 the learnings file (step 4).

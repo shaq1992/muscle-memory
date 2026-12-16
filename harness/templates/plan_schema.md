@@ -167,4 +167,4 @@ summary so they can authorise a follow-on reconciliation phase. Divergences
 against a gitignored `context/` file additionally feed the update-on-touch rule
 above so a follow-on phase can carry the corresponding `update context/<file>`
 deliverable. This mirrors the matching conditional bullet in
-`.claude/commands/write_prompt.md` section 8 (Constraints).
+`${MM_HOME:-.claude}/commands/write_prompt.md` section 8 (Constraints).

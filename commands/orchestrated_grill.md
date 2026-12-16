@@ -1,7 +1,10 @@
 ---
+name: orchestrated_grill
 description: 'Orchestrated-only requirements grilling: open a lean handback stub, grill via AskUserQuestion with no question cap until the user says "stop asking questions", then write a full requirements doc and finalize the lean handback. No branch, no commits; writes only gitignored docs files.'
 argument-hint: 'paste or @-reference an orchestrated session prompt carrying an ## Orchestration block and a Requirements doc: field (it names this command itself)'
 ---
+
+**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
 
 Run an orchestrated requirements grilling for the session prompt in $ARGUMENTS. This
 command exists for one lane only: an orchestrator dispatched a session whose product is a
@@ -11,7 +14,7 @@ and hands back a lean index to it.
 This command is pure flow logic. The structure and vocabulary of everything it writes --
 the lean handback, its `Status` values, the read receipt, the requirements doc, the
 terminal-state checks, the abandon path, manual ingest -- live in ONE file:
-`.claude/harness/templates/grill_handback_schema.md`. Read it before Step 0a and follow
+`${MM_HOME:-.claude}/harness/templates/grill_handback_schema.md`. Read it before Step 0a and follow
 it; it is referenced here, never restated. Where this command and that schema disagree,
 THE SCHEMA WINS.
 
