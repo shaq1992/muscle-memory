@@ -66,7 +66,8 @@ EXEMPT_LINES = [
     ("commands/on_board.md", r"If `\.claude/harness/` exists, it is a clone or zip install"),
     # /migrate describes the clone it moves away (B4).
     ("commands/migrate.md", r"`\.claude/commands/` wins the bare name `/migrate`"),
-    ("commands/migrate.md", r"old `\.claude/harness/\.\.\.` pointers in CLAUDE\.md"),
+    ("commands/migrate.md", r"step moves \(`\.claude/harness/\.\.\.` and the like\)"),
+    ("commands/migrate.md", r"placeholder stays in `\.claude/hooks/`"),
 ]
 
 HARNESS_PATH_RE = re.compile(r"\.claude/(harness|commands|agents|hooks|VERSION)\b")

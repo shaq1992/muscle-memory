@@ -20,7 +20,9 @@ migrate (commands/migrate.md) -- the one-time switch of a clone project:
              .claude/mm-clone-backup-<date>/originals/;
           2. removes the harness hook entries (".claude/hooks/<file>") from
              settings.json and settings.local.json, keeping the user's own;
-          3. repoints a harness statusLine at the plugin data copy;
+          3. repoints a harness statusLine at the plugin data copy (a
+             project statusLine that runs the clone copy is always repointed,
+             whatever the user level has: its file is about to move);
           4. waits --settle-seconds while the old hook files still exist:
              Claude Code reloads hook settings a few seconds after a change
              (measured, session 16), and until then it still runs the old
@@ -29,9 +31,17 @@ migrate (commands/migrate.md) -- the one-time switch of a clone project:
              clone, or shipped by the plugin root, plus __pycache__) into the
              backup folder, keeping the user's own files, preferences.md,
              settings.json, settings.local.json, markers and earlier backups;
-          6. rewrites harness path tokens (.claude/harness/... and the like)
-             in CLAUDE.md and .claude/preferences.md to ${MM_HOME:-.claude}/...
-        Never deletes anything. A second run finds nothing to do.
+             then leaves a do-nothing placeholder (hook_layout.PLACEHOLDER)
+             under the name of each moved .claude/hooks/*.py, so old wiring
+             still loaded exits 0 instead of blocking on a missing file;
+          6. rewrites a harness pointer (.claude/harness/..., commands/,
+             agents/, hooks/, VERSION) in CLAUDE.md and .claude/preferences.md
+             to ${MM_HOME:-.claude}/... only when the plugin ships that path
+             and it is not in .claude/ after the move; a pointer to a file the
+             project keeps (its own command, agent or hook) is left alone.
+        A re-run removes the placeholders once no clone wiring is left (so
+        does the plugin's SessionStart hook in a later session). Never deletes
+        anything else. After that a run finds nothing to do.
 
 Exit codes: 0 done (or nothing to do), 2 refused (nothing written).
 Stdlib only.
@@ -74,7 +84,8 @@ HARNESS_STATUSLINE_RE = re.compile(
 CLONE_STATUSLINE_RE = re.compile(r"\.claude[/\\]+hooks[/\\]+statusline\.py")
 # A harness path token in prose: .claude/harness/..., not ${MM_HOME:-.claude}/,
 # ~/.claude/ or .claude/preferences.md.
-POINTER_RE = re.compile(r"(?<![\w$~/:.-])\.claude/(harness|commands|agents|hooks|VERSION)\b")
+POINTER_RE = re.compile(
+    r"(?<![\w$~/:.-])\.claude/((?:harness|commands|agents|hooks|VERSION)\b(?:/[\w.-]+)*)")
 POINTER_FILES = ("CLAUDE.md", os.path.join(".claude", "preferences.md"))
 
 
@@ -115,6 +126,25 @@ def write_text(path, text):
 
 def write_json(path, data):
     write_text(path, json.dumps(data, indent=2) + "\n")
+
+
+def default_python():
+    """The interpreter name the status line runs with, by the plugin hooks'
+    rule: python3 when it is on PATH, else python when that is Python 3
+    (code review 05, finding 3); python3 when neither is found."""
+    if shutil.which("python3"):
+        return "python3"
+    python = shutil.which("python")
+    if python:
+        try:
+            r = subprocess.run(
+                [python, "-c", "import sys; sys.exit(sys.version_info[0] < 3)"],
+                capture_output=True, timeout=10)
+            if r.returncode == 0:
+                return "python"
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return "python3"
 
 
 def statusline_command(python, data_dir):
@@ -196,7 +226,10 @@ def plan_statusline(loaded, owner, wanted, add_if_absent):
 
 def clone_present(project):
     claude = os.path.join(project, ".claude")
-    if any(os.path.isdir(os.path.join(claude, d)) for d in ("harness", "hooks")):
+    if os.path.isdir(os.path.join(claude, "harness")):
+        return True
+    hooks = os.path.join(claude, "hooks")
+    if os.path.isdir(hooks) and not hook_layout.only_placeholders(hooks):
         return True
     return bool(set(hook_layout.HARNESS_HOOK_FILES)
                 & hook_layout.clone_wired_files(project))
@@ -317,14 +350,20 @@ def plan_moves(claude, plugin_root):
         """'all', 'none' or 'mixed' for a folder; collects moves/keeps."""
         full = os.path.join(claude, rel)
         if os.path.isfile(full) or os.path.islink(full):
+            if hook_layout.is_placeholder(full):
+                return "skip"
             return "all" if harness_file(rel) else "none"
         if os.path.basename(rel) == "__pycache__":
             return "all"
         kinds = {}
         for child in sorted(os.listdir(full)):
-            kinds[child] = classify(rel + "/" + child)
+            kind = classify(rel + "/" + child)
+            if kind != "skip":
+                kinds[child] = kind
         values = set(kinds.values())
         if not values:
+            if os.listdir(full):
+                return "skip"  # migrate placeholders only
             return "all" if os.path.isdir(os.path.join(plugin_root, rel)) else "none"
         if values == {"all"}:
             return "all"
@@ -342,6 +381,8 @@ def plan_moves(claude, plugin_root):
             if os.path.isdir(full):
                 for dirpath, _d, files in os.walk(full):
                     for f in files:
+                        if hook_layout.is_placeholder(os.path.join(dirpath, f)):
+                            continue
                         keeps.append(os.path.relpath(os.path.join(dirpath, f), claude)
                                      .replace(os.sep, "/"))
             else:
@@ -359,7 +400,7 @@ def plan_moves(claude, plugin_root):
             moves.append(name)
             continue
         kind = classify(name)
-        if kind == "none":
+        if kind in ("none", "skip"):
             continue  # a top-level entry of the user's own: not inside a harness tree
         collect(name, kind)
     return moves, keeps
@@ -405,8 +446,38 @@ def strip_clone_hooks(data):
     return out, removed
 
 
-def plan_pointers(project):
-    """{relative file: (old text, new text, [changed lines])}."""
+def plan_placeholders(claude, moves):
+    """Names of the .claude/hooks/*.py files this run moves: each gets a
+    do-nothing placeholder under the same name."""
+    names = []
+    hooks = os.path.join(claude, "hooks")
+    for rel in moves:
+        if rel == "hooks" and os.path.isdir(hooks):
+            names.extend(n for n in sorted(os.listdir(hooks))
+                         if n.endswith(".py") and os.path.isfile(os.path.join(hooks, n)))
+        elif rel.startswith("hooks/") and rel.count("/") == 1 and rel.endswith(".py"):
+            names.append(rel[len("hooks/"):])
+    return sorted(set(names))
+
+
+def plan_pointers(project, claude, plugin_root, moves):
+    """{relative file: (old text, new text, [changed lines])}. A pointer is
+    rewritten only when the plugin ships its path and the path is not in
+    .claude/ after the move (moved now, or gone already)."""
+    def gone_after(rel):
+        if any(rel == m or rel.startswith(m + "/") for m in moves):
+            return True
+        return not os.path.lexists(os.path.join(claude, rel))
+
+    def sub(m):
+        token = m.group(1)
+        rel = token.rstrip("./")
+        if not rel:
+            return m.group(0)
+        if not (os.path.exists(os.path.join(plugin_root, rel)) and gone_after(rel)):
+            return m.group(0)
+        return "${MM_HOME:-.claude}/" + rel + token[len(rel):]
+
     out = {}
     for rel in POINTER_FILES:
         path = os.path.join(project, rel)
@@ -414,7 +485,7 @@ def plan_pointers(project):
             continue
         with open(path, encoding="utf-8", newline="") as f:
             old = f.read()
-        new = POINTER_RE.sub(lambda m: "${MM_HOME:-.claude}/" + m.group(1), old)
+        new = POINTER_RE.sub(sub, old)
         if new != old:
             lines = [ln.strip() for ln in new.split("\n")
                      if ln not in old.split("\n")]
@@ -458,16 +529,37 @@ def run_migrate(args):
             clone_statusline = True
 
     moves, keeps = plan_moves(claude, args.plugin_root)
-    pointers = plan_pointers(project)
+    pointers = plan_pointers(project, claude, args.plugin_root, moves)
+    placeholders = plan_placeholders(claude, moves)
+    # Placeholders an earlier run left: removed only when this run finds no
+    # clone wiring at all (wiring this run removes may still be loaded).
+    stale = [os.path.basename(p) for p in hook_layout.placeholder_files(project)]
+    remove_stale = bool(stale) and not removed
 
-    if not (removed or clone_statusline or moves or pointers):
+    if not (removed or clone_statusline or moves or pointers or stale):
         print("Nothing to do: this project has no harness clone left to migrate.")
+        return 0
+    if not (removed or clone_statusline or moves or pointers):
+        # Only an earlier run's placeholders are left, and no wiring.
+        print("Clean-up plan (writes nothing until --apply): remove the do-nothing "
+              "placeholders an earlier migrate left in .claude/hooks/ ({0}); no "
+              "clone wiring is left.".format(", ".join(stale)))
+        if args.apply:
+            gone = hook_layout.remove_placeholders(project)
+            print("Removed: " + (", ".join(gone) if gone else "nothing"))
         return 0
 
     # Same owner rule as setup and bootstrap: a harness status line is
     # repointed (or added when there is none); a user's own is kept.
     sl_changes, _sl_result = plan_statusline(
         {k: v or {} for k, v in loaded.items()}, owner, wanted, add_if_absent=True)
+    # A project statusLine that runs the clone copy is repointed whatever the
+    # user level has: the file it runs moves into the backup (finding 1).
+    for name, data in loaded.items():
+        sl = data.get("statusLine") if isinstance(data, dict) else None
+        cmd = sl.get("command") if isinstance(sl, dict) else None
+        if isinstance(cmd, str) and CLONE_STATUSLINE_RE.search(cmd):
+            sl_changes[name] = wanted
 
     date = args.date or datetime.date.today().isoformat()
     backup = backup_dir(claude, date)
@@ -495,7 +587,18 @@ def run_migrate(args):
             print("   - .claude/" + rel)
     print("   Kept in place: preferences.md, settings.json, settings.local.json, "
           "markers, earlier backups.")
-    print("5. Rewrite old harness pointers to ${MM_HOME:-.claude}/... :")
+    if placeholders:
+        print("   A do-nothing placeholder stays under each moved hook's name in "
+              ".claude/hooks/ ({0}), so old wiring still loaded cannot block; it "
+              "is removed in a later session.".format(", ".join(placeholders)))
+    if remove_stale:
+        print("   Remove the do-nothing placeholders an earlier run left in "
+              ".claude/hooks/ ({0}): no clone wiring is left.".format(", ".join(stale)))
+    elif stale:
+        print("   Keep the placeholders an earlier run left in .claude/hooks/ "
+              "({0}) until a later run or session.".format(", ".join(stale)))
+    print("5. Rewrite old harness pointers to files the plugin ships to "
+          "${MM_HOME:-.claude}/... :")
     if pointers:
         for rel, (_o, _n, lines) in pointers.items():
             for ln in lines:
@@ -506,13 +609,14 @@ def run_migrate(args):
     if not args.apply:
         return 0
 
-    # 1. originals
+    # 1. originals (no backup folder when a run only removes placeholders)
     orig = os.path.join(backup, "originals")
-    os.makedirs(orig, exist_ok=True)
     for name in set(new_settings) | set(sl_changes):
         if os.path.exists(os.path.join(claude, name)):
+            os.makedirs(orig, exist_ok=True)
             shutil.copy2(os.path.join(claude, name), os.path.join(orig, name))
     for rel in pointers:
+        os.makedirs(orig, exist_ok=True)
         shutil.copy2(os.path.join(project, rel), os.path.join(orig, os.path.basename(rel)))
     # 2-3. settings
     for name in set(new_settings) | set(sl_changes):
@@ -534,9 +638,19 @@ def run_migrate(args):
         dest = os.path.join(backup, rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         os.rename(os.path.join(claude, rel), dest)
+    for name in placeholders:
+        write_text(os.path.join(claude, "hooks", name), hook_layout.PLACEHOLDER)
     # 6. pointers
     for rel, (_old, new, _lines) in pointers.items():
         write_text(os.path.join(project, rel), new)
+    # placeholders from an earlier run, once no clone wiring is left
+    if remove_stale:
+        gone = hook_layout.remove_placeholders(project)
+        if gone:
+            print("Removed the placeholders an earlier run left: " + ", ".join(gone))
+    if not os.path.isdir(backup):
+        print("Done. Nothing else to migrate.")
+        return 0
     print("Migration applied. Backup: {0}/. Start a new session so the plugin's "
           "commands, hooks and status line take over.".format(brel))
     return 0
@@ -550,7 +664,7 @@ def main(argv=None):
         s.add_argument("--project", default=".")
         s.add_argument("--plugin-root", default="")
         s.add_argument("--plugin-data", default="")
-        s.add_argument("--python", default="python3")
+        s.add_argument("--python", default=None)
         s.add_argument("--user-settings", default=None)
         if name == "migrate":
             s.add_argument("--apply", action="store_true")
@@ -559,6 +673,8 @@ def main(argv=None):
     args = p.parse_args(argv)
     if args.user_settings is None:
         args.user_settings = default_user_settings()
+    if not args.python:
+        args.python = default_python()
     try:
         return run_setup(args) if args.command == "setup" else run_migrate(args)
     except Refused as e:

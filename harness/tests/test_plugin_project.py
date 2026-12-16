@@ -37,6 +37,9 @@ PLUGIN_FILES = [
     "harness/templates/claude_md_skeleton.md",
     "hooks/statusline.py",
     "hooks/hook_layout.py",
+    "hooks/git_guardrails.py",
+    "harness/procedures/monitoring.md",
+    "harness/tests/test_plugin_project.py",
     "commands/orchestrator.md",
     "commands/on_board.md",
     "VERSION",
@@ -84,22 +87,22 @@ class Base(unittest.TestCase):
         self.proj.mkdir()
         self.claude = self.proj / ".claude"
 
-    def run_script(self, *args):
+    def run_script(self, *args, env=None):
         cmd = [sys.executable, str(SCRIPT), *args,
                "--project", str(self.proj),
                "--plugin-root", str(self.plugin),
                "--plugin-data", str(self.data),
                "--user-settings", str(self.user_settings)]
-        return subprocess.run(cmd, capture_output=True, text=True)
+        return subprocess.run(cmd, capture_output=True, text=True, env=env)
 
     def setup(self):
         return self.run_script("setup")
 
-    def migrate(self, apply=False):
+    def migrate(self, apply=False, env=None):
         args = ["migrate", "--date", DATE]
         if apply:
             args += ["--apply", "--settle-seconds", "0"]
-        return self.run_script(*args)
+        return self.run_script(*args, env=env)
 
     def settings(self, name="settings.json"):
         return json.loads((self.claude / name).read_text(encoding="utf-8"))
@@ -285,7 +288,9 @@ class Migrate(Base):
         (self.proj / "CLAUDE.md").write_text(
             "# CLAUDE.md\n- read `.claude/harness/procedures/monitoring.md` and "
             "`.claude/preferences.md`\n- already `${MM_HOME:-.claude}/harness/x.md`\n"
-            "- `git -C .claude pull`\n")
+            "- `git -C .claude pull`\n"
+            "- before releasing read `.claude/commands/my_own.md`.\n"
+            "- the plan driver is `.claude/commands/orchestrator.md`.\n")
 
     def test_plan_changes_nothing_and_lists_the_steps(self):
         # Prevents: moving or editing anything before the user said yes.
@@ -331,9 +336,11 @@ class Migrate(Base):
                     ".git", "README.md", "VERSION", ".gitignore",
                     "hooks/__pycache__"):
             self.assertTrue((b / rel).exists(), rel)
-        for rel in ("agents", "hooks", "harness", ".git", "README.md", "VERSION",
+        for rel in ("agents", "harness", ".git", "README.md", "VERSION",
                     ".gitignore", "commands/orchestrator.md", "commands/on_board.md"):
             self.assertFalse((c / rel).exists(), rel)
+        for f in (c / "hooks").iterdir():
+            self.assertTrue(hook_layout.is_placeholder(str(f)), f.name)
         for rel in ("preferences.md", "settings.json", "settings.local.json",
                     "handback_abc_session.json", "phase_closing.json",
                     "projects/note.txt"):
@@ -367,6 +374,21 @@ class Migrate(Base):
         self.assertIn(self.expected_statusline(),
                       self.settings()["statusLine"]["command"])
 
+    def test_clone_statusline_repointed_even_with_user_statusline(self):
+        # Prevents (code review 05, finding 1): a personal statusLine in
+        # ~/.claude/settings.json making migrate keep the project's clone
+        # statusLine, whose file then moves into the backup -- project
+        # settings win, so every new session runs a missing status line.
+        self.user_settings.parent.mkdir(parents=True)
+        self.user_settings.write_text(json.dumps(
+            {"statusLine": {"type": "command", "command": "my-line.sh"}}))
+        plan = self.migrate()
+        self.assertIn("statusLine: repoint", plan.stdout)
+        self.migrate(apply=True)
+        self.assertIn(self.expected_statusline(),
+                      self.settings()["statusLine"]["command"])
+        self.assertTrue((self.data / "statusline.py").exists())
+
     def test_users_own_statusline_kept(self):
         # Prevents: migrate clobbering a personal status line.
         s = self.settings()
@@ -394,15 +416,109 @@ class Migrate(Base):
         self.assertEqual(orig_md, (b / "CLAUDE.md").read_text())
         self.assertEqual(orig_prefs, (b / "preferences.md").read_text())
 
-    def test_rerun_is_a_no_op(self):
-        # Prevents: a second run moving the backup into a new backup, or
-        # editing files again.
+    def test_pointer_to_users_own_command_not_rewritten(self):
+        # Prevents (code review 05, finding 4): a CLAUDE.md pointer to the
+        # project's own command rewritten into the plugin folder, where the
+        # file does not exist, so the model skips the user's procedure.
+        plan = self.migrate()
+        self.assertNotIn("my_own.md`.", plan.stdout.split("5. Rewrite")[1])
         self.migrate(apply=True)
+        md = (self.proj / "CLAUDE.md").read_text()
+        self.assertIn("read `.claude/commands/my_own.md`.", md)
+        self.assertNotIn("${MM_HOME:-.claude}/commands/my_own.md", md)
+
+    def test_pointer_to_moved_plugin_file_rewritten(self):
+        # Prevents: fix 4 also dropping the rewrite of a pointer to a file the
+        # plugin ships and migrate moves (it would point at an emptied path).
+        plan = self.migrate()
+        self.assertIn("${MM_HOME:-.claude}/commands/orchestrator.md",
+                      plan.stdout)
+        self.migrate(apply=True)
+        md = (self.proj / "CLAUDE.md").read_text()
+        self.assertIn("`${MM_HOME:-.claude}/commands/orchestrator.md`", md)
+
+    def test_rerun_rewrites_leftover_pointer_to_already_moved_file(self):
+        # Prevents: a pointer added back after the first run (or left by a
+        # hand restore of CLAUDE.md) staying broken because the file it names
+        # was moved by an earlier run, not this one.
+        self.migrate(apply=True)
+        self.migrate(apply=True)  # removes the placeholders
+        (self.proj / "CLAUDE.md").write_text(
+            "see `.claude/harness/procedures/monitoring.md` and "
+            "`.claude/commands/my_own.md`\n")
+        self.migrate(apply=True)
+        md = (self.proj / "CLAUDE.md").read_text()
+        self.assertIn("`${MM_HOME:-.claude}/harness/procedures/monitoring.md`", md)
+        self.assertIn("`.claude/commands/my_own.md`", md)
+
+    def test_apply_leaves_do_nothing_placeholders(self):
+        # Prevents (code review 05, finding 5): a clone hook wiring Claude
+        # Code still runs after the move (no reload yet, or a build that
+        # keeps its startup snapshot) exiting 2 on a missing file and
+        # blocking every tool call and stop.
+        self.migrate(apply=True)
+        c, b = self.claude, self.claude / BACKUP
+        for name in ("git_guardrails.py", "statusline.py"):
+            ph = c / "hooks" / name
+            self.assertTrue(hook_layout.is_placeholder(str(ph)), name)
+            self.assertNotEqual((b / "hooks" / name).read_text(), ph.read_text())
+            r = subprocess.run(
+                ["bash", "-c", CLONE_HOOK_CMD % name],
+                input='{"tool_name": "Bash"}', capture_output=True, text=True,
+                env=dict(os.environ, CLAUDE_PROJECT_DIR=str(self.proj)))
+            self.assertEqual(0, r.returncode, r.stderr)
+            self.assertEqual("", r.stdout)
+        self.assertEqual("# hook\n", (b / "hooks/git_guardrails.py").read_text())
+        self.assertFalse((c / "hooks/__pycache__").exists())
+
+    def test_rerun_removes_placeholders_then_nothing_to_do(self):
+        # Prevents: placeholders lingering forever, or being taken for clone
+        # files and moved into a second backup.
+        self.migrate(apply=True)
+        plan = self.migrate()
+        self.assertIn("placeholder", plan.stdout.lower())
+        r = self.migrate(apply=True)
+        self.assertEqual(0, r.returncode, r.stderr + r.stdout)
+        self.assertFalse((self.claude / "hooks").exists())
+        self.assertFalse((self.claude / (BACKUP + "-2")).exists())
         before = snapshot(self.proj)
         r = self.migrate(apply=True)
         self.assertEqual(0, r.returncode, r.stderr)
         self.assertIn("nothing to do", r.stdout.lower())
         self.assertEqual(before, snapshot(self.proj))
+
+    def test_rerun_keeps_placeholders_while_clone_wiring_is_back(self):
+        # Prevents: a placeholder removed while settings still wire the clone
+        # hook (the wiring would then hit a missing file and block).
+        self.migrate(apply=True)
+        s = self.settings()
+        s["hooks"] = {"Stop": [{"hooks": [
+            {"type": "command", "command": CLONE_HOOK_CMD % "git_guardrails.py"}]}]}
+        self.write_settings(s)
+        self.migrate(apply=True)
+        self.assertTrue(hook_layout.is_placeholder(
+            str(self.claude / "hooks" / "git_guardrails.py")))
+        self.assertNotIn("hooks", self.settings())
+
+    def test_setup_not_refused_by_placeholders(self):
+        # Prevents: /on_board's plugin setup calling a migrated project
+        # "still a clone" because .claude/hooks/ holds placeholders.
+        self.migrate(apply=True)
+        r = self.setup()
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+
+    def test_statusline_uses_python_when_python3_is_missing(self):
+        # Prevents (code review 05, finding 3): migrate writing the status
+        # line with python3 on a machine that only has python.
+        bindir = self.tmp / "bin"
+        bindir.mkdir()
+        os.symlink(sys.executable, bindir / "python")
+        os.symlink(shutil.which("git"), bindir / "git")
+        env = dict(os.environ, PATH=str(bindir))
+        self.migrate(apply=True, env=env)
+        cmd = self.settings()["statusLine"]["command"]
+        self.assertIn("exec python ", cmd)
+        self.assertNotIn("python3", cmd)
 
     def test_nothing_is_deleted(self):
         # Prevents: data loss; migrate only moves and copies.
@@ -459,9 +575,12 @@ class Commands(unittest.TestCase):
         self.assertIn("${CLAUDE_PLUGIN_ROOT}", text)
         self.assertIn("${CLAUDE_PLUGIN_DATA}", text)
         self.assertIn("/mm:migrate", text)
+        for line in text.splitlines():
+            if "plugin_project.py\" migrate" in line:
+                self.assertIn("--python", line)
         plan = text.index("plugin_project.py\" migrate")
         ask = text.index("AskUserQuestion")
-        apply = text.index("--apply")
+        apply = text.index("--python <python> --apply")
         self.assertLess(plan, ask)
         self.assertLess(ask, apply)
 
@@ -474,6 +593,16 @@ class Commands(unittest.TestCase):
         self.assertIn("plugin tier", text.lower())
         self.assertIn("plugin_project.py\" setup", text)
         self.assertIn("${CLAUDE_PLUGIN_DATA}", text)
+
+    def test_on_board_plugin_selfcheck_confirms_interpreter(self):
+        # Prevents (code review 05, finding 3): the plugin-tier self-check
+        # passing with `python` and reporting "guardrails verified working"
+        # while every plugin hook finds no interpreter and does nothing.
+        text = self.read("on_board.md")
+        step7 = text[text.index("## Step 7"):]
+        self.assertIn("sys.version_info", step7)
+        self.assertIn("no hook can run", step7)
+        self.assertIn("never report the guardrails as working", step7)
 
     def test_on_board_clone_tier_does_not_look_for_the_plugin_root(self):
         # Prevents: a migrate hint that can never show. Live check (B5,

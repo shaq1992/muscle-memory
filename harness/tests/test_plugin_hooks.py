@@ -63,6 +63,12 @@ ORCH_BLOCK_PROMPT = (
 )
 
 _CMD_RE = re.compile(r"[\"']?\$\{?CLAUDE_PLUGIN_ROOT\}?[\"']?/hooks/([A-Za-z0-9_]+\.py)")
+# Every plugin hook command: python3, else a `python` that is Python 3, else
+# silent (code review 05, finding 3).
+HOOK_CMD = ('if command -v python3 >/dev/null 2>&1; then exec python3 "{0}"; '
+            'elif command -v python >/dev/null 2>&1 && python -c '
+            "'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; "
+            'then exec python "{0}"; fi; exit 0')
 _BOOT_FILE_RE = re.compile(r"\.claude/hooks/([A-Za-z0-9_]+\.py)")
 
 
@@ -93,6 +99,15 @@ def _bootstrap_settings():
     return json.loads(block)
 
 
+def hook_layout_text():
+    sys.path.insert(0, str(HOOKS_DIR))
+    try:
+        import hook_layout
+    finally:
+        sys.path.pop(0)
+    return hook_layout.PLACEHOLDER
+
+
 class HooksJsonTest(unittest.TestCase):
     def test_hooks_json_matches_bootstrap(self):
         # Prevents: a plugin install silently missing a guardrail the clone
@@ -105,22 +120,74 @@ class HooksJsonTest(unittest.TestCase):
         want.add(("SessionStart", "", "session_start.py"))
         self.assertEqual(want, got)
 
-    def test_every_command_runs_plugin_copy_behind_python_guard(self):
-        # Prevents: a hook that fails the session where python3 is missing, or
-        # runs a clone copy from the plugin's registration.
+    def commands(self):
         plugin = json.loads(HOOKS_JSON.read_text(encoding="utf-8"))
         for groups in plugin["hooks"].values():
             for group in groups:
                 for hook in group["hooks"]:
-                    cmd = hook["command"]
-                    self.assertEqual("command", hook.get("type"))
-                    self.assertTrue(cmd.startswith(
-                        "command -v python3 >/dev/null 2>&1 && exec python3 "),
-                        cmd)
-                    self.assertTrue(cmd.endswith(" || exit 0"), cmd)
-                    self.assertIn('"${CLAUDE_PLUGIN_ROOT}/hooks/', cmd)
-                    m = _CMD_RE.search(cmd)
-                    self.assertTrue((HOOKS_DIR / m.group(1)).is_file(), cmd)
+                    yield hook
+
+    def test_every_command_runs_plugin_copy_behind_python_guard(self):
+        # Prevents: a hook that fails the session where no Python 3 is
+        # found, or runs a clone copy from the plugin's registration.
+        for hook in self.commands():
+            cmd = hook["command"]
+            self.assertEqual("command", hook.get("type"))
+            m = _CMD_RE.search(cmd)
+            self.assertTrue((HOOKS_DIR / m.group(1)).is_file(), cmd)
+            self.assertEqual(
+                HOOK_CMD.format("${CLAUDE_PLUGIN_ROOT}/hooks/" + m.group(1)), cmd)
+
+    def run_with_path(self, bindir):
+        """Run every hooks.json command against a fake plugin root whose hook
+        files print 'ran', with PATH holding only `bindir`."""
+        tmp = Path(tempfile.mkdtemp(prefix="mm-hookcmd-"))
+        self.addCleanup(shutil.rmtree, str(tmp), ignore_errors=True)
+        (tmp / "hooks").mkdir()
+        results = []
+        for hook in self.commands():
+            name = _CMD_RE.search(hook["command"]).group(1)
+            (tmp / "hooks" / name).write_text(
+                "import sys\nsys.stdout.write('ran')\n", encoding="utf-8")
+            r = subprocess.run(
+                ["/bin/bash", "-c", hook["command"]], input="{}",
+                capture_output=True, text=True, timeout=30,
+                env={"PATH": str(bindir), "CLAUDE_PLUGIN_ROOT": str(tmp)})
+            results.append((name, r))
+        return results
+
+    def bindir(self, **names):
+        d = Path(tempfile.mkdtemp(prefix="mm-bin-"))
+        self.addCleanup(shutil.rmtree, str(d), ignore_errors=True)
+        for name, target in names.items():
+            if target is None:
+                (d / name).write_text(
+                    "#!/bin/sh\n[ \"$1\" = -c ] && exit 1\necho ran-py2\n")
+                (d / name).chmod(0o755)
+            else:
+                os.symlink(target, str(d / name))
+        return d
+
+    def test_hook_command_runs_with_python3(self):
+        # Prevents: the fallback breaking the ordinary python3 machine.
+        for name, r in self.run_with_path(self.bindir(python3=sys.executable)):
+            self.assertEqual((0, "ran"), (r.returncode, r.stdout), name + r.stderr)
+
+    def test_hook_command_falls_back_to_python3_only_python(self):
+        # Prevents (code review 05, finding 3): every guardrail silently off
+        # on a machine whose only interpreter is `python` (Python 3).
+        for name, r in self.run_with_path(self.bindir(python=sys.executable)):
+            self.assertEqual((0, "ran"), (r.returncode, r.stdout), name + r.stderr)
+
+    def test_hook_command_silent_with_python2_only(self):
+        # Prevents: a Python 2 `python` running (and crashing) every hook.
+        for name, r in self.run_with_path(self.bindir(python=None)):
+            self.assertEqual((0, ""), (r.returncode, r.stdout), name + r.stderr)
+
+    def test_hook_command_silent_without_python(self):
+        # Prevents: a machine with no Python failing every tool call.
+        for name, r in self.run_with_path(self.bindir()):
+            self.assertEqual((0, ""), (r.returncode, r.stdout), name + r.stderr)
 
 
 class LayoutEnv(unittest.TestCase):
@@ -404,12 +471,51 @@ class SessionStartTest(LayoutEnv):
         self.env_file.parent.mkdir()
         self.env_file.write_text("", encoding="utf-8")
 
-    def start(self, **extra):
+    def start(self, source="startup", **extra):
         env = self.plugin_env(CLAUDE_ENV_FILE=self.env_file,
                               CLAUDE_PLUGIN_DATA=self.data, **extra)
         return self.run_hook(self.plugin_hook("session_start.py"), {
             "session_id": SESSION, "hook_event_name": "SessionStart",
-            "source": "startup", "cwd": str(self.proj)}, env=env)
+            "source": source, "cwd": str(self.proj)}, env=env)
+
+    def place_placeholders(self):
+        hooks = self.claude_dir / "hooks"
+        hooks.mkdir()
+        for name in ("git_guardrails.py", "statusline.py"):
+            (hooks / name).write_text(hook_layout_text(), encoding="utf-8")
+        return hooks
+
+    def test_placeholders_removed_on_startup_and_resume(self):
+        # Prevents (code review 05, finding 5): migrate's do-nothing
+        # placeholders staying in .claude/hooks/ forever once no clone
+        # wiring is left.
+        for source in ("startup", "resume"):
+            with self.subTest(source=source):
+                hooks = self.place_placeholders()
+                self.assert_silent(self.start(source))
+                self.assertFalse(hooks.exists())
+
+    def test_placeholders_kept_on_clear_and_compact(self):
+        # Prevents: a placeholder removed inside the migrating session itself
+        # (/clear, /compact), which may still run the old clone wiring.
+        hooks = self.place_placeholders()
+        for source in ("clear", "compact"):
+            self.assert_silent(self.start(source))
+        self.assertEqual(2, len(list(hooks.iterdir())))
+
+    def test_placeholders_kept_while_clone_wired(self):
+        # Prevents: removing the placeholder a still-wired clone hook runs.
+        hooks = self.place_placeholders()
+        self.wire_clone("enforce_handback.py")
+        self.start()
+        self.assertEqual(2, len(list(hooks.iterdir())))
+
+    def test_users_own_hook_file_never_removed(self):
+        # Prevents: the clean-up deleting a file that is not migrate's own.
+        hooks = self.place_placeholders()
+        (hooks / "mine.py").write_text("print('mine')\n", encoding="utf-8")
+        self.assert_silent(self.start())
+        self.assertEqual(["mine.py"], [p.name for p in hooks.iterdir()])
 
     def test_exports_mm_home_and_copies_statusline(self):
         # Prevents: the Bash tool not finding the harness scripts (MM_HOME

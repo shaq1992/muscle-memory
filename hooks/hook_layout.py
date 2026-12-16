@@ -137,3 +137,96 @@ def stand_down(hook_file):
         return os.path.basename(hook_file) in clone_wired_files(project)
     except Exception:
         return False
+
+
+# --------------------------------------------------------------------------
+# Migrate placeholders (code review 05, finding 5)
+# --------------------------------------------------------------------------
+# /mm:migrate moves the clone's hook files into its backup and leaves this
+# file under each moved hook's name, so a clone hook wiring Claude Code still
+# runs from the old settings does nothing and exits 0 instead of failing on a
+# missing file (exit 2 blocks). Removed by the plugin's SessionStart hook on a
+# fresh start or resume, and by a re-run of migrate, once no clone hook wiring
+# is left. Only a file whose bytes equal PLACEHOLDER is ever removed.
+
+PLACEHOLDER = (
+    "# muscle-memory /migrate placeholder: the clone's hook file moved into\n"
+    "# .claude/mm-clone-backup-<date>/. This stand-in does nothing and exits 0,\n"
+    "# so old wiring still loaded never blocks. It is removed automatically once\n"
+    "# no clone hook wiring is left.\n"
+    "import sys\n"
+    "sys.exit(0)\n"
+)
+
+
+def is_placeholder(path):
+    try:
+        with open(path, "r", encoding="utf-8", newline="") as f:
+            return f.read(len(PLACEHOLDER) + 1) == PLACEHOLDER
+    except (OSError, ValueError):
+        return False
+
+
+def placeholder_files(project):
+    """Paths of migrate placeholders in <project>/.claude/hooks/."""
+    hooks = os.path.join(project, ".claude", "hooks")
+    try:
+        names = sorted(os.listdir(hooks))
+    except OSError:
+        return []
+    return [os.path.join(hooks, n) for n in names
+            if is_placeholder(os.path.join(hooks, n))]
+
+
+def only_placeholders(folder):
+    """True when `folder` holds migrate placeholders and nothing else."""
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return False
+    return bool(names) and all(is_placeholder(os.path.join(folder, n)) for n in names)
+
+
+def _wired_anywhere(project):
+    """Clone hook file names the project's settings name anywhere: hook
+    commands and the statusLine command."""
+    wired = set()
+    for name in SETTINGS_FILES:
+        try:
+            with open(os.path.join(project, ".claude", name), "r",
+                      encoding="utf-8") as f:
+                data = json.load(f)
+        except (OSError, ValueError):
+            continue
+        if isinstance(data, dict):
+            for command in _commands(data):
+                wired.update(_WIRED_RE.findall(command))
+    return wired
+
+
+def remove_placeholders(project):
+    """Remove the placeholders when no clone wiring is left (no settings
+    command, hook or statusLine, names a harness hook file or a placeholder
+    under .claude/hooks/); then the
+    hooks folder too if that left it empty. Returns the names removed."""
+    paths = placeholder_files(project)
+    names = {os.path.basename(p) for p in paths}
+    if not paths:
+        return []
+    wired = _wired_anywhere(project)
+    if (names | set(HARNESS_HOOK_FILES)) & wired:
+        return []
+    removed = []
+    for path in paths:
+        try:
+            os.remove(path)
+            removed.append(os.path.basename(path))
+        except OSError:
+            pass
+    hooks = os.path.join(project, ".claude", "hooks")
+    try:
+        if removed and not os.listdir(hooks):
+            os.rmdir(hooks)
+    except OSError:
+        pass
+    return removed
