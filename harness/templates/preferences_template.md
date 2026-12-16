@@ -47,7 +47,7 @@ does.
 ## Verification
 
 - Harness hooks/scripts/tests always run on stdlib bare `python3`
-  (suite: `python3 -m unittest discover .claude/harness/tests`) -- independent
+  (suite: `python3 -m unittest discover ${MM_HOME:-.claude}/harness/tests`) -- independent
   of `interpreter`, which governs project code only.
 - Tests-as-deliverables policy: [when committed tests are warranted vs.
   optional -- e.g. "warranted for production code paths, optional for one-off

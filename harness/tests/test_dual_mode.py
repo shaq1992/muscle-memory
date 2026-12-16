@@ -44,11 +44,8 @@ ECHO_LINE = 'Run `echo "${MM_HOME:-.claude}"` once before reading any harness fi
 # Whole files that stay clone-only, with the reason.
 EXEMPT_FILES = {
     "commands/bootstrap_to_custom_commands.md":
-        "the clone bootstrap: it wires .claude/hooks into settings.json (B4)",
-    "harness/templates/claude_md_skeleton.md":
-        "generator of a per-project CLAUDE.md (B4)",
-    "harness/templates/preferences_template.md":
-        "generator of a per-project preferences.md (B4)",
+        "the clone bootstrap: it wires .claude/hooks into settings.json; in a "
+        "plugin install it stops and points to /on_board (B4)",
 }
 
 # Lines that stay clone-only inside otherwise converted files: (file, regex).
@@ -64,6 +61,12 @@ EXEMPT_LINES = [
     ("harness/procedures/closing_sequence.md", r"do not create a `\.claude/hooks/` subdirectory"),
     # The self-improver's edit target is the clone's own command file.
     ("commands/jira_and_status_update.md", r"\.claude/commands/jira_and_status_update"),
+    # Install-tier detection: a clone's harness folder is what is looked for (B4).
+    ("commands/on_board.md", r"if `\.claude/harness/` does NOT exist in the project"),
+    ("commands/on_board.md", r"If `\.claude/harness/` exists, it is a clone or zip install"),
+    # /migrate describes the clone it moves away (B4).
+    ("commands/migrate.md", r"`\.claude/commands/` wins the bare name `/migrate`"),
+    ("commands/migrate.md", r"old `\.claude/harness/\.\.\.` pointers in CLAUDE\.md"),
 ]
 
 HARNESS_PATH_RE = re.compile(r"\.claude/(harness|commands|agents|hooks|VERSION)\b")
