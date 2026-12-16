@@ -389,13 +389,13 @@ def main(argv=None):
     try:
         with open(args.handback, "r", encoding="utf-8") as f:
             hb_text = f.read()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:  # ValueError: not UTF-8
         print("FAIL read: handback unreadable: {0}".format(exc))
         return 1
     try:
         with open(args.state, "r", encoding="utf-8") as f:
             state_text = f.read()
-    except OSError as exc:
+    except (OSError, ValueError) as exc:  # ValueError: not UTF-8
         print("FAIL read: state file unreadable: {0}".format(exc))
         return 1
 
@@ -435,11 +435,17 @@ def main(argv=None):
         first_path = os.path.join(
             os.path.dirname(os.path.abspath(args.handback)),
             "{0}.md".format(session))
+        # Bytes that are not UTF-8 count as unreadable, never a traceback
+        # (code review 04 finding 3), and are named as such.
+        first_unreadable = False
         try:
             with open(first_path, "r", encoding="utf-8") as f:
                 first_text = f.read()
         except OSError:
             first_text = None
+        except ValueError:
+            first_text = None
+            first_unreadable = True
         for problem in addendum_link_line_failures(hb_text, args.handback):
             failures.append("FAIL addendum: {0}".format(problem))
         # The first handback must exist and be finalized -- except for an
@@ -449,7 +455,12 @@ def main(argv=None):
         # a session never ingested (code review 03 finding 1). The Stop hook
         # blocks the same cases, so it never allows what this refuses.
         relaxed = status == "ABANDONED" and not delta_has_content(hb_text)
-        for problem in addendum_first_failures(args.handback, first_text):
+        first_problems = addendum_first_failures(args.handback, first_text)
+        if first_unreadable:
+            first_problems = [
+                "the first handback {0}.md could not be read as UTF-8 "
+                "text".format(session)]
+        for problem in first_problems:
             if relaxed:
                 warnings.append("WARN addendum: {0}".format(problem))
             else:

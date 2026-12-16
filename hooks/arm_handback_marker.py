@@ -156,7 +156,11 @@ import sys
 import tempfile
 
 HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
-CLAUDE_DIR = os.path.dirname(HOOK_DIR)
+sys.path.insert(0, HOOK_DIR)
+import hook_layout  # noqa: E402  (plugin or clone layout)
+# Marker folder from hook_layout: in a clone this hook's own .claude/, as
+# always; in the plugin <CLAUDE_PROJECT_DIR>/.claude (plugin build B2).
+CLAUDE_DIR = hook_layout.claude_dir(__file__, os.path.dirname(HOOK_DIR))
 # Marker file prefixes (see the docstring's PER-SESSION MARKER FILES
 # paragraph): "handback" arms enforce_handback.py, "grill_handback" arms
 # enforce_grill_handback.py (path and key set owned by
@@ -402,6 +406,10 @@ def _write_marker_atomically(marker, marker_path):
 
 
 def main():
+    # A plugin copy stays silent while the clone copy of this hook is
+    # wired, and in projects without .claude/preferences.md (hook_layout).
+    if hook_layout.stand_down(__file__):
+        sys.exit(0)
     try:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):

@@ -74,8 +74,13 @@ import os
 import sys
 
 HOOK_DIR = os.path.dirname(os.path.realpath(__file__))
-CLAUDE_DIR = os.path.dirname(HOOK_DIR)
-PROJECT_DIR = os.path.dirname(CLAUDE_DIR)
+# Project and marker folder from hook_layout: in a clone the same folders as
+# always, in the plugin CLAUDE_PROJECT_DIR (plugin build B2).
+HARNESS_DIR = os.path.dirname(HOOK_DIR)
+sys.path.insert(0, HOOK_DIR)
+import hook_layout  # noqa: E402  (plugin or clone layout)
+PROJECT_DIR = hook_layout.project_dir(__file__, os.path.dirname(HARNESS_DIR))
+CLAUDE_DIR = hook_layout.claude_dir(__file__, HARNESS_DIR)
 MARKER_GLOB = "orchestrator_*_session.json"
 
 GUARDED_TOOLS = ("Edit", "Write", "NotebookEdit")
@@ -189,6 +194,10 @@ def _allowlist_text(state_paths):
 
 
 def main():
+    # A plugin copy stays silent while the clone copy of this hook is
+    # wired, and in projects without .claude/preferences.md (hook_layout).
+    if hook_layout.stand_down(__file__):
+        sys.exit(0)
     try:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):

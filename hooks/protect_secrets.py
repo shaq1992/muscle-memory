@@ -67,6 +67,10 @@ import re
 import shlex
 import sys
 
+HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HOOK_DIR)
+import hook_layout  # noqa: E402  (plugin stand-down, plugin build B2)
+
 ENV_NAME_RE = re.compile(r"^\.env(?:rc)?(?:[.*?\[][^/\\]*)?$")
 TEMPLATE_SUFFIX_RE = re.compile(
     r"\.(?:example|sample|template|schema|defaults)$", re.IGNORECASE
@@ -718,6 +722,10 @@ def check(tool_name, tool_input):
 
 
 def main():
+    # A plugin copy stays silent while the clone copy of this hook is
+    # wired, and in projects without .claude/preferences.md (hook_layout).
+    if hook_layout.stand_down(__file__):
+        sys.exit(0)
     try:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):

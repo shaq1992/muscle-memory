@@ -91,8 +91,13 @@ import re
 import sys
 
 HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
-CLAUDE_DIR = os.path.dirname(HOOK_DIR)
-PROJECT_DIR = os.path.dirname(CLAUDE_DIR)
+# Harness tree (imports) vs project and markers (hook_layout): see
+# enforce_handback.py.
+HARNESS_DIR = os.path.dirname(HOOK_DIR)
+sys.path.insert(0, HOOK_DIR)
+import hook_layout  # noqa: E402  (plugin or clone layout)
+PROJECT_DIR = hook_layout.project_dir(__file__, os.path.dirname(HARNESS_DIR))
+CLAUDE_DIR = hook_layout.claude_dir(__file__, HARNESS_DIR)
 # Per-session marker file .claude/grill_handback_<session_id>_session.json
 # (path rule and legacy single-slot handling shared with enforce_handback.py,
 # imported below).
@@ -104,8 +109,7 @@ LEGACY_MARKER_PATH = os.path.join(CLAUDE_DIR, "grill_handback_session.json")
 # enforce_handback has no side effects beyond putting harness/scripts on
 # sys.path (its main() runs only under __main__), so this stays safe on every
 # Stop event. Both paths are computed from THIS hook's location.
-sys.path.insert(0, HOOK_DIR)
-sys.path.insert(0, os.path.join(CLAUDE_DIR, "harness", "scripts"))
+sys.path.insert(0, os.path.join(HARNESS_DIR, "harness", "scripts"))
 from enforce_handback import (  # noqa: E402
     _load_manifest,
     _manifest_path_for,
@@ -206,6 +210,10 @@ def _doc_path_from_section(lines):
 
 
 def main():
+    # A plugin copy stays silent while the clone copy of this hook is
+    # wired, and in projects without .claude/preferences.md (hook_layout).
+    if hook_layout.stand_down(__file__):
+        sys.exit(0)
     try:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):
