@@ -1,11 +1,14 @@
 ---
+name: on_board
 description: The single onboarding funnel for a new harness recipient -- the one command to type after cloning or unzipping the harness into a project. Verifies prerequisites (git repo, gh auth, python interpreter with a permission-gated install offer), detects the install tier (clone vs zip), invokes /bootstrap_to_custom_commands to generate the per-project scaffolding, elicits preferences.md values, offers a guided CLAUDE.md fill, gives a short tour, and ends with an install self-check reporting "harness vX.Y installed".
 ---
+
+**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
 
 ## Purpose
 
 `/on_board` is the ONE command a recipient types after getting the portable harness
-into their project (git clone or zip extract -- see `.claude/harness/INSTALL.md`).
+into their project (git clone or zip extract -- see `${MM_HOME:-.claude}/harness/INSTALL.md`).
 It assumes a Claude Code NOVICE by default: explain each step in one or two plain
 sentences before doing it, and offer opt-outs rather than assuming expertise. An
 experienced user can decline any assist and the funnel still completes.
@@ -186,7 +189,7 @@ A short (~15 line) tour, novice-appropriate:
 - **The quick lane:** `/grill_and_implement <slug> <task>` on its own, for tasks too
   small for a plan; it opens its own PR.
 - **The status line:** the row(s) under the prompt are the harness's
-  (`.claude/hooks/statusline.py`): model and effort, a green / yellow / red
+  (`${MM_HOME:-.claude}/hooks/statusline.py`): model and effort, a green / yellow / red
   context-fill bar, cache share, session cost, branch with `*` for uncommitted
   changes, and while a plan runs its name, session number and status, with
   "handback waiting" when a finished session's handback is ready to ingest. If you
@@ -197,11 +200,11 @@ A short (~15 line) tour, novice-appropriate:
 ## Step 7 -- Install self-check
 
 1. Run the harness suite with the detected interpreter:
-   `python3 -m unittest discover .claude/harness/tests` (substitute the detected
+   `python3 -m unittest discover ${MM_HOME:-.claude}/harness/tests` (substitute the detected
    name). Green = "guardrails verified working on your machine." If python was
    declined in Step 1c, state the self-check is SKIPPED and enforcement is off
    (do not re-print the full warning).
-2. Read `.claude/VERSION` and close with the install report:
+2. Read `${MM_HOME:-.claude}/VERSION` and close with the install report:
    "harness v<VERSION> installed" -- plus the tier (clone/zip), the interpreter
    wired into the hooks, the status line (added / refreshed / existing status line
    kept, from bootstrap's report), preferences.md state (elicited / kept / placeholders),

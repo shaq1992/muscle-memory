@@ -1,4 +1,5 @@
 ---
+name: jira_and_status_update
 description: Write Jira tickets and a standup update for all work done on a given date.
 argument-hint: [DDMMYY] [custom instructions free text] (e.g. /jira_and_status_update 240626 one ticket only, attaching notebook)
 # allowed-tools is advisory (not enforced by Claude Code); kept accurate as documentation
@@ -198,7 +199,7 @@ observations. Those belong in a learnings file or commit message.
 2. Surface the list to the user. Wait for per-item approval or rejection. The user may
    also skip the step entirely.
 
-3. If any items are approved: spawn the self-improver sub-agent. Pass the approved items
+3. If any items are approved: spawn the self-improver sub-agent (`self-improver`, or `mm:self-improver` in a plugin install). Pass the approved items
    as an inline brief in the Agent() prompt parameter. The brief must name the target file
    (`.claude/commands/jira_and_status_update`) and describe each approved change with enough
    specificity that no further clarification is needed.

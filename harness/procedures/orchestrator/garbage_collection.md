@@ -4,7 +4,7 @@ On that word:
 
 1. **Derive the archive path fresh** with Bash -- never a date from memory:
    `docs/orchestration/<plan_name>_state_archive_$(date +%d%m%y).md`.
-2. **Invoke the garbage_collector sub-agent** (`agents/garbage_collector.md`),
+2. **Invoke the garbage_collector sub-agent** (`agents/garbage_collector.md`; `garbage_collector`, or `mm:garbage_collector` in a plugin install),
    handing it the plan name, the state file path, the archive path just
    derived, and the dated archives and retained handbacks to read. The agent
    is PROPOSE-ONLY: it returns RETIRE / CONDENSE / PROMOTE batches keyed on
@@ -29,7 +29,7 @@ On that word:
    the archive is the durable trail. Before transcribing any batch row into
    the state file, verify its cell text carries no literal pipe character --
    substitute a slash or the word "or" -- per the no-pipe law in
-   @.claude/harness/templates/state_schema.md's Established section: this
+   ${MM_HOME:-.claude}/harness/templates/state_schema.md's Established section: this
    path bypasses `ingest_handback.py`'s fail-closed check, so the
    transcription step is the last guard. A batch the user declines is dropped
    without residue.

@@ -293,7 +293,7 @@ restating the law.
 
 ## Enforcement (deterministic layer)
 
-`.claude/hooks/git_guardrails.py`, a PreToolUse hook on Bash registered in
+`${MM_HOME:-.claude}/hooks/git_guardrails.py`, a PreToolUse hook on Bash registered in
 `.claude/settings.json` (stdlib python3). Deterministic pattern matching,
 never model judgement. Parameters from `.claude/preferences.md`'s key block.
 

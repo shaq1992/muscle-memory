@@ -1,29 +1,32 @@
 ---
+name: write_prompt
 description: Compile a reference-based phase implementation prompt (~200 lines) from a plan's PRD, phase section, accumulated learnings, and the harness procedure files.
 argument-hint: <plan_name> <phase_number> (e.g. /write_prompt example-plan 3)
 ---
+
+**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
 
 Compile a reference-based implementation prompt for one phase of a multi-phase plan.
 
 This command is a PHASE COMPILER. The generated prompt inlines ONLY phase-specific
 content -- objective, deliverables, Definition of Done, `### Behavioral Tests` copied
 verbatim, filtered learnings, and a resolved-parameters block -- and @-references all
-stable law from `.claude/harness/procedures/`. It never restates procedure text:
+stable law from `${MM_HOME:-.claude}/harness/procedures/`. It never restates procedure text:
 improvements to a procedure land once and every previously- or newly-generated prompt
 executes current law. Target: ~200 lines per generated prompt (learnings-heavy late
 phases may run longer; the non-learnings core stays near 200).
 
 Single-source files this command READS at the step that needs them (never restated):
 
-- `.claude/harness/templates/plan_schema.md` -- the plan/phase structure being compiled,
+- `${MM_HOME:-.claude}/harness/templates/plan_schema.md` -- the plan/phase structure being compiled,
   including the `### Behavioral Tests` block spec and gate conventions.
-- `.claude/harness/procedures/git_strategy.md` + `.claude/preferences.md` (key
+- `${MM_HOME:-.claude}/harness/procedures/git_strategy.md` + `.claude/preferences.md` (key
   block) -- branch model, the two booleans, autonomous vs permission-gated
   operations, machine-parseable naming parameters.
-- `.claude/harness/procedures/verification_cases.md` + `.claude/preferences.md`
+- `${MM_HOME:-.claude}/harness/procedures/verification_cases.md` + `.claude/preferences.md`
   (`## Verification` section) -- the five human-verification CASE patterns and
   their project parameters.
-- `.claude/harness/procedures/closing_sequence.md` -- referenced BY THE OUTPUT, not
+- `${MM_HOME:-.claude}/harness/procedures/closing_sequence.md` -- referenced BY THE OUTPUT, not
   restated in it.
 
 Portability fallbacks: if `.claude/preferences.md` is absent, use the defaults
@@ -52,7 +55,7 @@ generation date into it. There is no date-token hand-editing anywhere in this sy
 
 ## Step 2 -- Read the schema, PRD, and plan
 
-Read `.claude/harness/templates/plan_schema.md` -- it defines the phase structure you
+Read `${MM_HOME:-.claude}/harness/templates/plan_schema.md` -- it defines the phase structure you
 are compiling (Objective / Behavioral Tests / Deliverables / Handoff Artifact /
 Definition of Done / Verification, plus gate conventions).
 
@@ -65,7 +68,7 @@ carries a `### Behavioral Tests` block or gate language, and read the plan's own
 
 ## Step 3 -- Resolve the git parameters (the two booleans)
 
-Read `.claude/harness/procedures/git_strategy.md` and the key block of
+Read `${MM_HOME:-.claude}/harness/procedures/git_strategy.md` and the key block of
 `.claude/preferences.md`, then resolve:
 
 - `is_first_phase` = (phase_number == 1); `is_final_phase` = (phase_number == total).
@@ -225,7 +228,7 @@ find <phase_dirs> -type f \
 
 ## Step 6 -- Select the verification case
 
-Read `.claude/harness/procedures/verification_cases.md` and the `## Verification`
+Read `${MM_HOME:-.claude}/harness/procedures/verification_cases.md` and the `## Verification`
 section of `.claude/preferences.md`. Select exactly ONE case (A-E) matching the phase,
 resolve its text with the project parameters, and note it for the template. Include the
 project's test-suite command in the Automated subsection ONLY if the phase touches
@@ -332,6 +335,7 @@ Tests-as-deliverables policy: per @.claude/preferences.md (Verification section)
 
 ## 8. Constraints
 
+- **Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this prompt writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
 - Environment (interpreter invocation, encoding constraint, encoding="utf-8" on
   open()): follow the `interpreter` / `encoding_constraint` keys of
   @.claude/preferences.md.
@@ -365,10 +369,10 @@ Tests-as-deliverables policy: per @.claude/preferences.md (Verification section)
   otherwise the phase learnings -- AND must be surfaced to the user in
   the closing summary so they can authorise a follow-on reconciliation phase if they
   want one. Divergences against a gitignored `context/` file additionally feed the
-  update-on-touch rule (@.claude/harness/templates/plan_schema.md) so a follow-on phase
+  update-on-touch rule (${MM_HOME:-.claude}/harness/templates/plan_schema.md) so a follow-on phase
   can carry the corresponding `update context/<file>` deliverable.
 - [Only if the phase includes any script/training run expected to exceed ~45s:] Before
-  running ANY such command, read and follow @.claude/harness/procedures/monitoring.md
+  running ANY such command, read and follow ${MM_HOME:-.claude}/harness/procedures/monitoring.md
   plus @.claude/preferences.md (Monitoring section). Never run long ops synchronously.
 - The phase is NOT complete until section 7 passes. If the environment cannot run a
   check, state so explicitly rather than claiming success.
@@ -385,7 +389,7 @@ Tests-as-deliverables policy: per @.claude/preferences.md (Verification section)
 
 ## 9. Resolved Parameters
 
-(per @.claude/harness/procedures/git_strategy.md + @.claude/preferences.md)
+(per ${MM_HOME:-.claude}/harness/procedures/git_strategy.md + @.claude/preferences.md)
 
 - plan_name: [plan_name] -- phase [NN] of [total]
 - is_first_phase: [bool] -- is_final_phase: [bool]
@@ -401,7 +405,7 @@ Tests-as-deliverables policy: per @.claude/preferences.md (Verification section)
   follows gh's active account, which repo-local push pinning does not cover --
   then push [integration-branch] and open the PR
   autonomously with `gh pr create` (title/body per
-  @.claude/harness/procedures/git_strategy.md's PR convention -- attribution per its "Commit authorship" law).
+  ${MM_HOME:-.claude}/harness/procedures/git_strategy.md's PR convention -- attribution per its "Commit authorship" law).
   The USER merges it with a `!`-prefixed command in this session:
 
       ! gh pr merge <n> --merge
@@ -430,11 +434,11 @@ bullets -- or "No prior learnings for this plan yet."]
 before the closing steps.]
 
 Once all deliverables are complete and section 7 has passed[, and the gate decision is
-confirmed], follow @.claude/harness/procedures/closing_sequence.md end to end
+confirmed], follow ${MM_HOME:-.claude}/harness/procedures/closing_sequence.md end to end
 (structural brief -> approval -> self-improver per
-@.claude/harness/procedures/self_improvement.md -> phase-closing marker + learnings
+${MM_HOME:-.claude}/harness/procedures/self_improvement.md -> phase-closing marker + learnings
 file -> ledger merge + stamp -> document reconciliation -> commit -> git close per
-@.claude/harness/procedures/git_strategy.md), using section 9's resolved values.
+${MM_HOME:-.claude}/harness/procedures/git_strategy.md), using section 9's resolved values.
 
 Date rule: run `date +%d%m%y` ONCE at write time and use that single DDMMYY value in
 BOTH the marker's learnings_path and the learnings file path -- never hand-type a date.
@@ -454,7 +458,7 @@ verification pointer per @.claude/preferences.md (Verification section).]
 Run the deterministic validator from the PROJECT ROOT (its @-reference check
 resolves paths against the current working directory):
 ```bash
-python3 .claude/harness/scripts/validate_prompt.py <output_file>
+python3 ${MM_HOME:-.claude}/harness/scripts/validate_prompt.py <output_file>
 ```
 It checks: every template-emitted @-reference resolves on disk; no leftover
 `[PLACEHOLDER]` / bracketed template instruction text; all required template
@@ -475,9 +479,9 @@ verdict; and the line count.
 
 ## Step 9 -- HITL self-improvement
 
-Review observations about THIS command (`.claude/commands/write_prompt.md`) collected
+Review observations about THIS command (`${MM_HOME:-.claude}/commands/write_prompt.md`) collected
 while executing it -- template ambiguities, missing constraints, incorrect find
-patterns. Run the shared flow in `.claude/harness/procedures/self_improvement.md`
+patterns. Run the shared flow in `${MM_HOME:-.claude}/harness/procedures/self_improvement.md`
 (brief -> approve -> spawn -> surface -> one-level drift cascade); do not restate it.
 Project- or plan-specific notes belong in the implementation session's learnings file,
 not here.

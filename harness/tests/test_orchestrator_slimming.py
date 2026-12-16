@@ -7,10 +7,9 @@ reference in a command is loaded when the command starts, which would undo the
 saving). These tests prove nothing was lost or changed and that every rule is
 still reachable. Each test names the failure it prevents.
 
-Layer 1 (byte-identical reassembly) pins the migration itself. The first later
-change that deliberately edits the orchestrator's text, in the core or in a
-moved file, deletes that one test in the same commit and says so; the other
-tests stay.
+The byte-identical reassembly test that pinned the migration itself was
+deleted by plugin build B3 (harness-v8 session 15), the first later change to
+edit the orchestrator's text (dual-mode paths, E047); the other tests stay.
 
 Stdlib-only. Run with: python3 -m unittest discover .claude/harness/tests
 """
@@ -31,10 +30,7 @@ MOVED_DIR = HARNESS_ROOT / "harness" / "procedures" / "orchestrator"
 INVENTORY = Path(__file__).resolve().parent / "data" / "orchestrator_inventory.tsv"
 INGEST = HARNESS_ROOT / "harness" / "scripts" / "ingest_handback.py"
 
-# SHA-256 of commands/orchestrator.md before the cut (1086 lines, 64,906 bytes).
-ORIGINAL_SHA256 = "147ae1806758e412b2a0501404df729720cade89db584b30fd8499c643073339"
-
-INSTALLED_PREFIX = ".claude/harness/procedures/orchestrator/"
+INSTALLED_PREFIX = "${MM_HOME:-.claude}/harness/procedures/orchestrator/"
 POINTER_RE = re.compile(
     r"^\s*\*\*On demand:\*\* .*read `"
     + re.escape(INSTALLED_PREFIX)
@@ -96,29 +92,6 @@ def load_inventory():
     header = lines[0].split("\t")
     assert header == ["id", "target", "anchor", "rule"], header
     return [dict(zip(header, ln.split("\t"))) for ln in lines[1:]]
-
-
-class ByteIdenticalReassembly(unittest.TestCase):
-    """Fails if any byte of a moved block, or of the core, changed in the move."""
-
-    def test_core_plus_moved_files_reproduce_the_original(self):
-        # Prevents: a word, line, blank line or indent lost or changed while
-        # moving, which would silently change behaviour even though every rule
-        # anchor still matches.
-        core = read(CORE)
-        lines = core.split("\n")
-        pointers = dict(pointer_lines(core))
-        self.assertTrue(pointers, "no pointer lines in the core")
-        rebuilt = []
-        for i, line in enumerate(lines):
-            if i in pointers:
-                body = moved_body(pointers[i])
-                self.assertTrue(body.endswith("\n"), pointers[i])
-                rebuilt.append(body[:-1])
-            else:
-                rebuilt.append(line)
-        digest = hashlib.sha256("\n".join(rebuilt).encode("utf-8")).hexdigest()
-        self.assertEqual(ORIGINAL_SHA256, digest)
 
 
 class EveryRuleReachable(unittest.TestCase):
