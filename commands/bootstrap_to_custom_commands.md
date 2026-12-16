@@ -33,6 +33,13 @@ recipe -- never by this command copying files across directories.
 
 ### Step 0 -- Verify the portable tree is present
 
+**Plugin install: stop and point.** This command is the CLONE and zip install's step:
+it wires `.claude/hooks/` into settings.json, which a plugin install must not have
+(both copies would fire). If `.claude/harness/` does not exist, run
+`echo "plugin=${CLAUDE_PLUGIN_ROOT}"`; if it names a folder, this is the plugin `mm`:
+say in one line "In a plugin install the per-project setup is /on_board -- run that
+instead." and STOP, writing nothing.
+
 Confirm all four portable trees exist: `.claude/harness/`, `.claude/commands/`,
 `.claude/agents/`, `.claude/hooks/`. If any is missing, STOP and report which -- the
 harness has not been cloned/extracted at the project root correctly (see INSTALL.md's

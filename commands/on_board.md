@@ -1,14 +1,15 @@
 ---
 name: on_board
-description: The single onboarding funnel for a new harness recipient -- the one command to type after cloning or unzipping the harness into a project. Verifies prerequisites (git repo, gh auth, python interpreter with a permission-gated install offer), detects the install tier (clone vs zip), invokes /bootstrap_to_custom_commands to generate the per-project scaffolding, elicits preferences.md values, offers a guided CLAUDE.md fill, gives a short tour, and ends with an install self-check reporting "harness vX.Y installed".
+description: The single onboarding funnel for a new harness recipient -- the one command to type after cloning or unzipping the harness into a project. Verifies prerequisites (git repo, gh auth, python interpreter with a permission-gated install offer), detects the install tier (clone, zip or plugin), generates the per-project scaffolding (through /bootstrap_to_custom_commands in a clone or zip install, through the plugin setup script in a plugin install), elicits preferences.md values, offers a guided CLAUDE.md fill, gives a short tour, and ends with an install self-check reporting "harness vX.Y installed".
 ---
 
-**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
+**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written. Exception: until this command has set the project up, a plugin install does not set `$MM_HOME` yet, so in the plugin tier (Step 2) use `${CLAUDE_PLUGIN_ROOT}` wherever this file writes `${MM_HOME:-.claude}`.
 
 ## Purpose
 
 `/on_board` is the ONE command a recipient types after getting the portable harness
-into their project (git clone or zip extract -- see `${MM_HOME:-.claude}/harness/INSTALL.md`).
+into their project (git clone or zip extract -- see `${MM_HOME:-.claude}/harness/INSTALL.md`),
+or once per project after installing the plugin `mm` (`/mm:on_board` works too).
 It assumes a Claude Code NOVICE by default: explain each step in one or two plain
 sentences before doing it, and offer opt-outs rather than assuming expertise. An
 experienced user can decline any assist and the funnel still completes.
@@ -63,7 +64,19 @@ If NONE is found, do NOT silently continue:
 
 ## Step 2 -- Install-tier detection (deterministic)
 
-Check for `.claude/.git`:
+First, if `.claude/harness/` does NOT exist in the project, run
+`echo "plugin=${CLAUDE_PLUGIN_ROOT}"`:
+
+- **`plugin=` names a folder -> plugin tier.** The harness is the Claude Code plugin
+  `mm`, installed once per laptop; this project keeps only its own files in `.claude/`
+  (preferences.md, settings.json, markers). State the consequences: updates come through
+  `claude plugin update mm@muscle-memory` (no `git pull`); the plugin carries the hooks,
+  so the project's settings.json gets no hook wiring; the self-improver, which edits a
+  clone, is not available here. Continue at Step 3, plugin tier.
+- **`plugin=` is empty -> no harness found.** Neither a clone nor the plugin is here.
+  Point the user at `README.md`'s install paths and STOP.
+
+If `.claude/harness/` exists, it is a clone or zip install; check for `.claude/.git`:
 
 - **Present -> clone tier (local-only versioning).** State the consequences: the
   clone's `.git` IS the versioning -- full upstream history plus any local commits
@@ -76,11 +89,30 @@ Check for `.claude/.git`:
   /bootstrap_to_custom_commands; the self-improver still works but reports old/new
   excerpts instead of git diffs.
 
-There is no posture question to ask -- the install method IS the choice.
+There is no posture question to ask -- the install method IS the choice. In a clone
+or zip tier, also run `echo "plugin=${CLAUDE_PLUGIN_ROOT}"`: if it names a folder, the
+plugin is installed as well, so tell the user that `/mm:migrate` switches this project
+to the plugin (one time, asks first, keeps a backup), then continue with the clone.
 
-## Step 3 -- Generate the scaffolding (invoke bootstrap)
+## Step 3 -- Generate the scaffolding
 
-Run the steps of `/bootstrap_to_custom_commands` (its own command file is the
+**Plugin tier.** Bootstrap is the clone's step and stops in a plugin install; run the
+plugin setup script instead, from the project root, with the Step-1c interpreter:
+
+```
+python3 "${CLAUDE_PLUGIN_ROOT}/harness/scripts/plugin_project.py" setup --plugin-root "${CLAUDE_PLUGIN_ROOT}" --plugin-data "${CLAUDE_PLUGIN_DATA}" --python python3
+```
+
+(substitute the detected interpreter name for both `python3`s). It creates
+`.claude/preferences.md` from the template and `CLAUDE.md` from the skeleton (never
+overwriting existing ones), the docs/ + context/ folders and the .gitignore entries,
+and writes `.claude/settings.json` with the secret-file deny rules, the branch-delete
+allow rule and a `statusLine` pointing at the status line copy in the plugin's data
+folder (a status line of the user's own is kept) -- and no hook wiring. If it prints
+"Refused", show the reason and STOP (a project still holding a clone goes through
+`/mm:migrate`). Surface its report, then continue at Step 4.
+
+**Clone and zip tiers.** Run the steps of `/bootstrap_to_custom_commands` (its own command file is the
 authoritative procedure; follow it, do not restate it). It verifies the portable
 tree, writes settings.json with the Step-1c detected interpreter, generates
 preferences.md from the template and CLAUDE.md from the skeleton (never overwriting
@@ -201,12 +233,15 @@ A short (~15 line) tour, novice-appropriate:
 
 1. Run the harness suite with the detected interpreter:
    `python3 -m unittest discover ${MM_HOME:-.claude}/harness/tests` (substitute the detected
-   name). Green = "guardrails verified working on your machine." If python was
+   name; in the plugin tier the folder is `${CLAUDE_PLUGIN_ROOT}`). Green = "guardrails verified working on your machine." If python was
    declined in Step 1c, state the self-check is SKIPPED and enforcement is off
    (do not re-print the full warning).
 2. Read `${MM_HOME:-.claude}/VERSION` and close with the install report:
-   "harness v<VERSION> installed" -- plus the tier (clone/zip), the interpreter
-   wired into the hooks, the status line (added / refreshed / existing status line
-   kept, from bootstrap's report), preferences.md state (elicited / kept / placeholders),
+   "harness v<VERSION> installed" -- plus the tier (clone/zip/plugin), the interpreter
+   wired into the hooks (plugin tier: the plugin's hooks run `python3`), the status
+   line (added / refreshed / existing status line kept, from bootstrap's or the setup
+   script's report), preferences.md state (elicited / kept / placeholders),
    CLAUDE.md state, and the suggested first step: run `/orchestrator <plan_name>`
-   when ready to start your first piece of work.
+   when ready to start your first piece of work. In the plugin tier, add: start a new
+   session in this project first, so the plugin's SessionStart hook sets `$MM_HOME`
+   and the status line appears.
