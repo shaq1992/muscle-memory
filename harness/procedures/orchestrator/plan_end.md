@@ -23,17 +23,17 @@ Step 9 "Code review cadence" items 2-3 say, then WAIT for its findings: the
 PR body depends on them. Report them to the user, who decides per finding:
 fix it in one more session, or list it. The PR body then lists every finding
 in this plan's code-review reports that no log note marks fixed, per the PR
-body rule in @.claude/harness/procedures/git_strategy.md.
+body rule in ${MM_HOME:-.claude}/harness/procedures/git_strategy.md.
 
 1. Push the accumulation branch and open the pull request onto its base per the
-   plan-end PR flow in @.claude/harness/procedures/git_strategy.md -- including its
+   plan-end PR flow in ${MM_HOME:-.claude}/harness/procedures/git_strategy.md -- including its
    active-account check and its title/body convention. Nothing about that flow
    is special-cased here: per its step 1, if a session's directed onward PR already
    targets that base, open no second PR; item 2 records that PR's link (and whether it
    is merged) instead.
 2. Record the PR link in the state file.
 3. Set the header `Status:` -- the PLAN-level status, owned by
-   @.claude/harness/templates/state_schema.md -- to its terminal value per that
+   ${MM_HOME:-.claude}/harness/templates/state_schema.md -- to its terminal value per that
    schema.
 4. The USER merges. The orchestrator never runs `gh pr merge`.
 5. **With SIM on, land the attempts once the user says the merge is done.** An

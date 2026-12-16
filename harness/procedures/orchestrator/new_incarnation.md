@@ -5,7 +5,7 @@ orchestrator session. (Numbered 11a so Step 12 stays stable, as with 10a.)
 
 1. **Make state current.** Write through anything still pending under the
    Step 5 triggers -- above all, trigger (e) preferences stated this session.
-   Run `python3 .claude/harness/scripts/validate_state.py <state_path>` and fix
+   Run `python3 ${MM_HOME:-.claude}/harness/scripts/validate_state.py <state_path>` and fix
    every FAIL as a row-level edit. Append one terse `## Orchestrator log` line
    recording the handoff. Do NOT bump `- Incarnations:` -- the incoming
    session bumps it at resume (Step 4).

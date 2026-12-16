@@ -1,4 +1,5 @@
 ---
+name: bootstrap_to_custom_commands
 description: In-place install/upgrade step for the portable workflow harness. Generates the per-project scaffolding around the portable tree already present at .claude/ (from a git clone or an extracted zip): .claude/preferences.md from the single template, a root CLAUDE.md from the skeleton template, docs/ + context/ directories, .gitignore entries, and settings.json wired with the DETECTED python interpreter. Idempotent -- re-running refreshes wiring and NEVER overwrites an existing preferences.md or an existing CLAUDE.md. Recipients normally reach this through /on_board, which wraps it.
 ---
 
@@ -31,6 +32,13 @@ recipe -- never by this command copying files across directories.
 ## Execution steps (all idempotent -- safe to re-run)
 
 ### Step 0 -- Verify the portable tree is present
+
+**Plugin install: stop and point.** This command is the CLONE and zip install's step:
+it wires `.claude/hooks/` into settings.json, which a plugin install must not have
+(both copies would fire). If `.claude/harness/` does not exist, run
+`echo "plugin=${CLAUDE_PLUGIN_ROOT}"`; if it names a folder, this is the plugin `mm`:
+say in one line "In a plugin install the per-project setup is /on_board -- run that
+instead." and STOP, writing nothing.
 
 Confirm all four portable trees exist: `.claude/harness/`, `.claude/commands/`,
 `.claude/agents/`, `.claude/hooks/`. If any is missing, STOP and report which -- the

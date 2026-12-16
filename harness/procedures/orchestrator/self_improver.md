@@ -13,7 +13,7 @@ ask is the whole gate.
    directly; when the orchestrator had to fill judgment gaps composing the
    brief, surface the brief and gate on the user's okay first.
 2. **The brief and spawn follow
-   @.claude/harness/procedures/self_improvement.md unchanged** -- one targeted
+   ${MM_HOME:-.claude}/harness/procedures/self_improvement.md unchanged** -- one targeted
    change per invocation, surface the returned diff and drift warnings, and
    the one-level drift cascade. This step is a new CALLER of that procedure,
    exactly as the retired subcommand was; it does not modify it, extend it,
@@ -30,7 +30,7 @@ ask is the whole gate.
    ONE call per verdict:
 
    ```
-   python3 .claude/harness/scripts/close_observations.py \
+   python3 ${MM_HOME:-.claude}/harness/scripts/close_observations.py \
      --observations docs/observations.md --plan <plan_name> \
      --session <NN or -> --refs <line>,<line> --verdict fixed \
      --note "<what landed, e.g. the commit hash>"
@@ -51,8 +51,8 @@ ask is the whole gate.
    whatever branch is already checked out and pushes main commits
    immediately, per its own Rule 4.
 6. **With SIM on, the spawn takes the review hop** of
-   @.claude/harness/procedures/self_improvement.md step 3 (a-e), which owns it:
-   keep the improver's agent ID from its DRAFT, spawn `sim-reviewer`, resume
+   ${MM_HOME:-.claude}/harness/procedures/self_improvement.md step 3 (a-e), which owns it:
+   keep the improver's agent ID from its DRAFT, spawn `sim-reviewer` (`mm:sim-reviewer` in a plugin install), resume
    the same improver for FINISH, and relay the verdict to the user in one
    AskUserQuestion. Then push nothing yourself: the improver pushes the
    notebook. When an improver's report ends with `Structural observation for
@@ -60,7 +60,7 @@ ask is the whole gate.
    carry it into the observations file like a handback observation:
 
    ```
-   python3 .claude/harness/scripts/close_observations.py \
+   python3 ${MM_HOME:-.claude}/harness/scripts/close_observations.py \
      --observations docs/observations.md --add --plan <plan_name> \
      --session - --tag <tag> --description "<description>"
    ```

@@ -1,7 +1,10 @@
 ---
+name: grilling_session
 description: Run a structured requirements session in one of three modes (mixed default, functional, technical), then produce a PRD and multi-phase implementation plan. Requires docs/ folder with subdirs prds/, multi_phase_plans/, learnings/, prompts/ -- created by /bootstrap.
 argument-hint: <plan_name> [functional|technical] <custom_instructions> (plan_name = short kebab-case slug max 20 chars; optional mode token; then describe what you want to build + @file references)
 ---
+
+**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
 
 Enter "grilling session" mode. Your objective is to extract fine-grained requirements
 for the task described in $ARGUMENTS, then produce the PRD and multi-phase implementation
@@ -9,10 +12,10 @@ plan the active mode calls for.
 
 This command is pure flow logic. It does NOT restate document structure or the
 self-improver spawn flow -- those live in single-source files you READ when you reach the
-step that needs them: PRD structure in `.claude/harness/templates/prd_schema.md`; plan
+step that needs them: PRD structure in `${MM_HOME:-.claude}/harness/templates/prd_schema.md`; plan
 structure (phase block, Behavioral Tests spec, tracer-bullet slicing rule + exemption,
-context/ update-on-touch rule) in `.claude/harness/templates/plan_schema.md`; the
-self-improver spawn flow in `.claude/harness/procedures/self_improvement.md`.
+context/ update-on-touch rule) in `${MM_HOME:-.claude}/harness/templates/plan_schema.md`; the
+self-improver spawn flow in `${MM_HOME:-.claude}/harness/procedures/self_improvement.md`.
 
 Read any @file references in $ARGUMENTS in full before generating your first response.
 If the context contains internal contradictions, surface those first as your opening
@@ -34,7 +37,7 @@ Asides that are not answers are recorded as requirements without costing a quest
 Before Question 1, read the two glossary surfaces so established shorthand is spoken
 natively for the rest of the session:
 
-- Harness glossary: `.claude/harness/harness_glossary.md` (terms owned by the command
+- Harness glossary: `${MM_HOME:-.claude}/harness/harness_glossary.md` (terms owned by the command
   system).
 - Domain glossary: `context/glossary.md` (project domain terms).
 
@@ -195,7 +198,7 @@ and runs steps 2-3 only.
    phases and their `### Behavioral Tests` (briefly described): which phases actually
    expect a behavior change and what each test should be. The tracer-bullet slicing rule
    and its exemption for inherently non-sliceable plans live in
-   `.claude/harness/templates/plan_schema.md` -- read them there; do not restate. The
+   `${MM_HOME:-.claude}/harness/templates/plan_schema.md` -- read them there; do not restate. The
    Behavioral Tests block spec lives there too. Record the ratified slicing ruling for
    the plan's Slicing note and the ratified test list for the phase blocks.
 2. **Decision log + single confirmation.** Show a decision log -- every key decision made
@@ -207,7 +210,7 @@ and runs steps 2-3 only.
    at the end of the same turn:
    - **Glossary:** "Propose adding <terms>, retiring <terms> -- object or accept." (Terms
      coined this session go to the appropriate surface -- harness terms to
-     `.claude/harness/harness_glossary.md`, domain terms to `context/glossary.md`; this is
+     `${MM_HOME:-.claude}/harness/harness_glossary.md`, domain terms to `context/glossary.md`; this is
      the glossary's only garbage-collection point. If a glossary file does not exist yet,
      note what would be added. If nothing to add or retire, say so in the one line.)
    - **Self-diagnosis:** "None found." -- or one line naming a STRUCTURAL issue this
@@ -217,7 +220,7 @@ and runs steps 2-3 only.
    This whole turn -- decision log, phase table, glossary line, self-diagnosis line -- is
    covered by ONE confirmation gate. Wait for user confirmation or corrections. If
    self-diagnosis found something and the user says run it, run the shared spawn flow in
-   `.claude/harness/procedures/self_improvement.md` (do not restate it here) AFTER the
+   `${MM_HOME:-.claude}/harness/procedures/self_improvement.md` (do not restate it here) AFTER the
    gate clears, before writing documents.
 3. **Write the documents** (next section).
 
@@ -253,7 +256,7 @@ do not already exist.
 ### Step 2 -- write the PRD
 
 Write `docs/prds/<plan_name>_prd.md` against the structure in
-`.claude/harness/templates/prd_schema.md`. Per-mode:
+`${MM_HOME:-.claude}/harness/templates/prd_schema.md`. Per-mode:
 
 - `mixed`: write the FULL section set, including the technical section, in this one pass.
 - `functional`: write the functional sections only. Record any technical content that
@@ -265,7 +268,7 @@ Write `docs/prds/<plan_name>_prd.md` against the structure in
 ### Step 3 -- write the multi-phase plan (`mixed` and `technical` only)
 
 Write `docs/multi_phase_plans/<plan_name>_plan.md` against the structure in
-`.claude/harness/templates/plan_schema.md` (phase block, complexity sizing, the ratified
+`${MM_HOME:-.claude}/harness/templates/plan_schema.md` (phase block, complexity sizing, the ratified
 Slicing note, per-phase `### Behavioral Tests` blocks for phases ratified as behavior-
 changing, and the context/ update-on-touch rule). Determine the phase breakdown from the
 scope of work -- each phase independently completable in one session -- and apply the

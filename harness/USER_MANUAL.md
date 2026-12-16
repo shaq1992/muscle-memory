@@ -109,6 +109,41 @@ the single onboarding funnel. The install METHOD is the version-control choice:
   allowlist below).
 - **Zip tier:** no git at all. Upgrade = re-extract the new zip, then re-run
   `/bootstrap_to_custom_commands`.
+- **Plugin tier:** the harness is the Claude Code plugin `mm` (marketplace
+  `muscle-memory`, in this repo as `.claude-plugin/`), installed once per laptop with
+  `claude plugin marketplace add shaq1992/muscle-memory` and
+  `claude plugin install mm@muscle-memory`. There is no `.claude/harness/` in the
+  project: the plugin's hooks come from its own `hooks/hooks.json` (silent in a
+  project without `.claude/preferences.md`), a SessionStart hook exports `$MM_HOME` =
+  the plugin's folder to the Bash tool, and every command reads harness files as
+  `${MM_HOME:-.claude}/...`. Commands keep their bare names (`/orchestrator`):
+  type those; agents are listed as `mm:<agent>`, and each spawn site
+  names both forms. Upgrade = `claude plugin marketplace update muscle-memory`, then
+  `claude plugin update mm@muscle-memory`, then a new session; auto-update is off by
+  default for this marketplace (turn it on under `/plugin` -> Marketplaces). Plugin
+  users get a release only when `.claude-plugin/plugin.json`'s version changes, so it
+  is bumped together with `VERSION`.
+
+The clone keeps working next to the plugin: while a project's settings still wire the
+clone's hooks, the plugin's hooks stand down (no hook runs twice) and its SessionStart
+hook shows a one-line notice suggesting `/mm:migrate`. The clone is also the fallback
+where managed settings block outside marketplaces or plugin loading.
+
+**Switching a clone project: `/mm:migrate`.** Run once per project, from the plugin's
+copy (the clone's own `/migrate` only says to type `/mm:migrate`). It prints a plan and
+asks; on yes, `harness/scripts/plugin_project.py migrate --apply` backs up every file it
+changes to `.claude/mm-clone-backup-<date>/originals/`, removes the harness hook entries
+from `.claude/settings.json` and `.claude/settings.local.json`, points `statusLine` at
+the plugin's data copy, waits 20 s for Claude Code to reload its hook settings, then
+moves the clone's trees, `.git` and other shipped files into
+`.claude/mm-clone-backup-<date>/`, leaving a do-nothing placeholder under each moved
+`.claude/hooks/*.py` name (old wiring still loaded exits 0 instead of blocking on a
+missing file), and rewrites a harness pointer in `CLAUDE.md` and
+`.claude/preferences.md` to `${MM_HOME:-.claude}/...` only when the plugin ships that
+path and it is gone from `.claude/` after the move (pointers to the project's own
+commands, agents and hooks stay). The plugin's SessionStart hook removes the
+placeholders on the next fresh start or resume once no clone wiring is left, and so
+does a re-run; nothing else is ever deleted, and after that a re-run is a no-op. Start a new session afterwards; delete the backup by hand when satisfied.
 
 `/on_board` verifies prerequisites (git repo, gh auth, a python interpreter -- with a
 permission-gated install offer and a one-time loud warning if declined, since the
@@ -119,6 +154,13 @@ docs/ + docs/quick/ + docs/comms/ + context/, .gitignore entries, settings.json 
 the detected interpreter), elicits preferences values, offers an opt-in never-silent CLAUDE.md
 assist, gives a short tour, and ends with a self-check that runs the unittest suite
 and reports "harness vX.Y installed".
+
+In the plugin tier `/on_board` runs `plugin_project.py setup` instead of bootstrap: the
+same per-project files, plus `.claude/settings.json` with the secret-read blocks, the
+branch-delete allowance and `statusLine` at the plugin's data copy
+(`~/.claude/plugins/data/<id>/statusline.py`), and no hook lines; it refuses while a
+clone is present. Its self-check runs the suite from the plugin's folder, and it ends
+by asking for a new session, so `$MM_HOME` and the status line take effect.
 
 `/bootstrap_to_custom_commands` on its own is the in-place scaffolding step: re-run
 it after any upgrade -- idempotent, never overwrites an existing preferences.md or
@@ -592,7 +634,10 @@ session writes one marker or the other, never both. The third Stop hook,
 ## Status line
 
 `.claude/hooks/statusline.py` is the harness's status line, wired by
-`/bootstrap_to_custom_commands` Step 6 as `statusLine` in `.claude/settings.json`.
+`/bootstrap_to_custom_commands` Step 6 as `statusLine` in `.claude/settings.json`. A
+plugin cannot ship a status line, so in a plugin install the SessionStart hook copies
+the script to the plugin's data folder (`~/.claude/plugins/data/<id>/statusline.py`)
+and `/on_board` (or `/mm:migrate`) points `statusLine` there.
 Row one: model and effort, a context-fill bar with the tokens in context against the
 model's full window in the /context style (`38K/1M`, `101K/200K`; both numbers come
 from Claude Code, the bar fills by the same ratio, and the part is left out until both
@@ -664,4 +709,5 @@ its words.
 | /write_prompt | Phased-plan lane: ready to implement a phase | Validated reference-based prompt in docs/prompts/DDMMYY/ |
 | /jira_and_status_update | After work lands | Tickets + standup in docs/jira_and_standup/ |
 | /on_board | First-time onboarding after clone-or-unzip | Verified install: scaffolding, preferences, tour, self-check |
-| /bootstrap_to_custom_commands | In-place scaffolding generation / post-upgrade re-run | Fresh per-project scaffolding (never overwrites yours) |
+| /bootstrap_to_custom_commands | In-place scaffolding generation / post-upgrade re-run (clone and zip only; in a plugin install it points to /on_board) | Fresh per-project scaffolding (never overwrites yours) |
+| /migrate | Once per clone project, to switch it to the plugin (type `/mm:migrate`) | Clone files moved to `.claude/mm-clone-backup-<date>/`, hook lines removed, status line repointed, pointers rewritten; never deletes |

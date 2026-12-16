@@ -1,0 +1,80 @@
+{
+  "description": "muscle-memory harness hooks: git guardrails, secret protection, orchestrator isolation, handback and phase-closing checks, handback marker arming, and the SessionStart MM_HOME export. Each runs python3, else a Python 3 `python`, else stays silent; each stands down while a clone install wires the same hook, and stays silent in projects without .claude/preferences.md.",
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python3 >/dev/null 2>&1; then exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/git_guardrails.py\"; elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/git_guardrails.py\"; fi; exit 0"
+          }
+        ]
+      },
+      {
+        "matcher": "Read|Edit|Grep|Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python3 >/dev/null 2>&1; then exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/protect_secrets.py\"; elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/protect_secrets.py\"; fi; exit 0"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python3 >/dev/null 2>&1; then exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce_orchestrator_isolation.py\"; elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce_orchestrator_isolation.py\"; fi; exit 0"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python3 >/dev/null 2>&1; then exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce_phase_closing.py\"; elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce_phase_closing.py\"; fi; exit 0"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python3 >/dev/null 2>&1; then exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce_handback.py\"; elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce_handback.py\"; fi; exit 0"
+          }
+        ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python3 >/dev/null 2>&1; then exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce_grill_handback.py\"; elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/enforce_grill_handback.py\"; fi; exit 0"
+          }
+        ]
+      }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python3 >/dev/null 2>&1; then exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/arm_handback_marker.py\"; elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/arm_handback_marker.py\"; fi; exit 0"
+          }
+        ]
+      }
+    ],
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if command -v python3 >/dev/null 2>&1; then exec python3 \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"; elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(sys.version_info[0] < 3)' >/dev/null 2>&1; then exec python \"${CLAUDE_PLUGIN_ROOT}/hooks/session_start.py\"; fi; exit 0"
+          }
+        ]
+      }
+    ]
+  }
+}

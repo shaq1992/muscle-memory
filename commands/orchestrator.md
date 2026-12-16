@@ -1,7 +1,12 @@
 ---
+name: orchestrator
 description: Drive a long-running, progressively-disclosed plan from a single durable state file. The same invocation initialises a new plan or resumes an existing one, writes state through before replying, dispatches one session at a time on the user's word, and ingests each session's handback. On the user's ask, a live orchestrator spawns a self-improver to edit the harness itself.
 argument-hint: <plan_name> [additional text]
 ---
+
+**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
+
+**Read first.** Before Step 1, Read these three files in full: `${MM_HOME:-.claude}/harness/templates/state_schema.md`, `${MM_HOME:-.claude}/harness/procedures/git_strategy.md`, `${MM_HOME:-.claude}/harness/templates/handback_schema.md`.
 
 Orchestrate the plan named in $ARGUMENTS.
 
@@ -15,7 +20,7 @@ path that produces one.
 
 An orchestrated plan has exactly ONE document: its state file. The structure of
 that file, everything it subsumes, and the one-writer rule are defined in
-@.claude/harness/templates/state_schema.md -- read it before touching state and
+${MM_HOME:-.claude}/harness/templates/state_schema.md -- read it before touching state and
 never restate it here or in a dispatched prompt.
 
 The reason the file exists: conversation context is a cache, and a cache can be
@@ -36,7 +41,7 @@ conversation is already lost. Write it down first, then reply.
    ask for a different name.
 2. **plan_name** -- the first token, normalized per the "Slug normalization"
    rule in the branch-model section of
-   @.claude/harness/procedures/git_strategy.md. That rule is the single source
+   ${MM_HOME:-.claude}/harness/procedures/git_strategy.md. That rule is the single source
    for slug shape and for the one-line notice that states the normalized value;
    it is not restated here.
 3. **additional text** -- everything after the first token. What it means
@@ -48,7 +53,7 @@ If no plan name is given, stop and say:
 ## Step 2 -- Detect init vs resume, and write the session marker
 
 The state file lives at the path given by
-@.claude/harness/templates/state_schema.md. Check whether it exists:
+${MM_HOME:-.claude}/harness/templates/state_schema.md. Check whether it exists:
 
 - **absent** -> this is an INIT (Step 3);
 - **present** -> this is a RESUME (Step 4).
@@ -103,11 +108,11 @@ from before the cutover, delete it as housekeeping and record the deletion in
 
 ## Step 3 -- INIT (no state file exists)
 
-**On demand:** when Step 2 finds no state file, read `.claude/harness/procedures/orchestrator/init.md` first; it holds this step's init grilling and the state file's first write, word for word.
+**On demand:** when Step 2 finds no state file, read `${MM_HOME:-.claude}/harness/procedures/orchestrator/init.md` first; it holds this step's init grilling and the state file's first write, word for word.
 
 Initialising the plan does not create any branch. The plan's accumulation branch --
 `integration/<plan_name>` by default -- is cut by the plan's first work unit under the
-per-work-unit flow in @.claude/harness/procedures/git_strategy.md. A plan may instead
+per-work-unit flow in ${MM_HOME:-.claude}/harness/procedures/git_strategy.md. A plan may instead
 declare a PRE-EXISTING accumulation branch (e.g. `fix/<name>` cut from a team branch)
 as a `settled` row in `## Established` naming the branch and its base; every dispatch
 then passes it (Step 7). The orchestrator never creates a declared branch. Its only git
@@ -129,7 +134,7 @@ first state edit of the resume, bump the incarnation count in
   path. Resume is meant to be light and rare; attaching ceremony to it would
   make the cheap path expensive and push sessions toward not resuming at all.
 - If the header `Status:` -- the PLAN-level status of the state file, owned by
-  @.claude/harness/templates/state_schema.md -- is terminal, follow that file's
+  ${MM_HOME:-.claude}/harness/templates/state_schema.md -- is terminal, follow that file's
   terminal-status rule: report it and stop.
 
 If the state file is missing a section, is out of order, or contradicts itself,
@@ -225,7 +230,7 @@ Step 8 clears.
    prompt file and the dispatch manifest in the same run:
 
    ```
-   python3 .claude/harness/scripts/assemble_dispatch.py \
+   python3 ${MM_HOME:-.claude}/harness/scripts/assemble_dispatch.py \
      --state docs/orchestration/<plan_name>_state.md \
      --body <task_body_file> --plan <plan_name> --session <NN> \
      --branch <plan_name>-session-<NN> --rows E006,E007,... \
@@ -307,7 +312,7 @@ Step 8 clears.
    invocation line is required or checked. The orchestrator never adds the line
    by hand and never passes `--command none` on its own judgement.
 
-   **On demand:** when the user asks for a requirements-grilling session, read `.claude/harness/procedures/orchestrator/grill_dispatch.md` first; it holds the `--command orchestrated_grill` lane, word for word.
+   **On demand:** when the user asks for a requirements-grilling session, read `${MM_HOME:-.claude}/harness/procedures/orchestrator/grill_dispatch.md` first; it holds the `--command orchestrated_grill` lane, word for word.
 
    The script extracts the named rows VERBATIM from the state file
    (fail-closed on a missing E-ID), appends the fixed `## Orchestration`
@@ -364,7 +369,7 @@ Step 8 clears.
    handed row directs, e.g. onto a deploy branch, which the session opens and
    the user merges in that session with its handback OPEN), per the
    orchestrated-no-self-PR rule in the plan-end PR flow of
-   @.claude/harness/procedures/git_strategy.md.
+   ${MM_HOME:-.claude}/harness/procedures/git_strategy.md.
    In the grilling lane the receiving command is instead
    `commands/orchestrated_grill.md` (NOT `/grill_and_implement`): it reads
    `Requirements doc:` verbatim, ignores the branch fields, and holds no tree
@@ -438,12 +443,12 @@ session number and its handback path, and say that the second dispatch waits on
 that handback. Do not silently queue it and do not dispatch it anyway with a
 warning.
 
-**On demand:** when the user asks for parallel implementers, or `## Established` carries a settled worktree row, read `.claude/harness/procedures/orchestrator/worktree_opt_out.md` first; it holds the worktree opt-out, word for word.
+**On demand:** when the user asks for parallel implementers, or `## Established` carries a settled worktree row, read `${MM_HOME:-.claude}/harness/procedures/orchestrator/worktree_opt_out.md` first; it holds the worktree opt-out, word for word.
 
 ## Step 9 -- INGEST a handback
 
 A handback's structure and vocabularies are defined in
-@.claude/harness/templates/handback_schema.md.
+${MM_HOME:-.claude}/harness/templates/handback_schema.md.
 
 **What triggers an ingest.** The USER does, by saying the session came back --
 or the SESSION does, by its one "Handback ready" message (below). There is no
@@ -470,12 +475,12 @@ user's word. On receipt:
 1. **Derive the path yourself.** Accept only this plan's
    `docs/orchestration/<plan_name>/handbacks/<NN>.md` for a session with a
    `## Dispatched` row, or `<NN>-add<k>.md` (an addendum,
-   @.claude/harness/templates/handback_schema.md "Addendum handbacks") for a
+   ${MM_HOME:-.claude}/harness/templates/handback_schema.md "Addendum handbacks") for a
    session number already dispatched. Anything else -- another plan, an
    unknown session, a path outside that directory -- is not ingested: tell the
    user in one line what arrived.
 2. **Re-run the validator (lock (b)).** Run
-   `python3 .claude/hooks/enforce_handback.py --check-receipt <path>` and the
+   `python3 ${MM_HOME:-.claude}/hooks/enforce_handback.py --check-receipt <path>` and the
    ingest with `--check`. Both `OK` -> run the real ingest at once and carry on
    with the actions below as for any ingest. Either FAIL -> write nothing, and
    tell the user what is missing with the FAIL lines verbatim; the user decides.
@@ -490,7 +495,7 @@ user's word. On receipt:
 The orchestrator's added reading per message is exactly that of a user-
 triggered ingest: the script summary plus `## For the next session`.
 
-**On demand:** when the handback to ingest came from a requirements-grilling session (its prompt starts `/orchestrated_grill`, or it has a `## Requirements doc` section), read `.claude/harness/procedures/orchestrator/grill_ingest.md` first, before running any script on it; it holds the grill-lane ingest, word for word.
+**On demand:** when the handback to ingest came from a requirements-grilling session (its prompt starts `/orchestrated_grill`, or it has a `## Requirements doc` section), read `${MM_HOME:-.claude}/harness/procedures/orchestrator/grill_ingest.md` first, before running any script on it; it holds the grill-lane ingest, word for word.
 
 **What MECHANICAL means.** It describes HOW the rows are applied, not what sets
 the ingest off. The mechanical legs are EXECUTED by
@@ -521,7 +526,7 @@ The whole of an ingest is these five actions. Actions 1, 3 and 4 are the
 SCRIPT's -- run it once and read the summary:
 
 ```
-python3 .claude/harness/scripts/ingest_handback.py \
+python3 ${MM_HOME:-.claude}/harness/scripts/ingest_handback.py \
   --state docs/orchestration/<plan_name>_state.md \
   docs/orchestration/<plan_name>/handbacks/<NN>.md
 ```
@@ -545,7 +550,7 @@ transcribed without that decision.
 1. **`## Delta` rows go into state VERBATIM -- applied by the script.** It
    honours each marker block's stated add / change / retire intent against
    `## Established` ONLY (the block grammar is owned by
-   @.claude/harness/templates/handback_schema.md); nothing is re-worded,
+   ${MM_HOME:-.claude}/harness/templates/handback_schema.md); nothing is re-worded,
    tightened, merged or re-classified on the way through. On an `add` row the
    script replaces the `-` placeholder in the ID cell with the `Next row ID`
    value from `## Orchestrator log` and advances that counter in the same
@@ -557,7 +562,7 @@ transcribed without that decision.
    by hand -- `## Open` is orchestrator-manual, always. Before transcribing
    each such row, verify its cell text carries no literal pipe character --
    substitute a slash or the word "or" -- per the no-pipe law in
-   @.claude/harness/templates/state_schema.md's Established section, which
+   ${MM_HOME:-.claude}/harness/templates/state_schema.md's Established section, which
    applies equally to the `## Open` table: the script only counts these rows
    and never validates their cells, so the hand transcription is the only
    guard. The script also runs
@@ -565,7 +570,7 @@ transcribed without that decision.
    duplicating an existing row is FLAGGED in the summary, never resolved.
    Judging SEMANTIC contradiction stays the orchestrator's: on a flagged pair
    or a clash the orchestrator notices in the applied rows, apply the
-   no-contradiction law from @.claude/harness/templates/state_schema.md
+   no-contradiction law from ${MM_HOME:-.claude}/harness/templates/state_schema.md
    rather than inventing a resolution.
 2. **`## For the next session` is ADVISORY.** It informs the orchestrator's
    judgement and nothing more. Where it conflicts with state, STATE WINS. A line
@@ -581,7 +586,7 @@ transcribed without that decision.
    `COMPLETE` handback; updates its status for `PARTIAL` or `ABANDONED`; leaves
    it standing, visibly outstanding, for a handback still at `OPEN`. A
    handback's `Status` is the SESSION-level vocabulary of
-   @.claude/harness/templates/handback_schema.md and belongs only in that row
+   ${MM_HOME:-.claude}/harness/templates/handback_schema.md and belongs only in that row
    -- NEVER copy it into the state file's header `Status:` line, whose
    PLAN-level vocabulary is separate even though both fields are named
    `Status`.
@@ -599,7 +604,7 @@ runs in the background after every FIVE code-merging sessions, so real bugs
 are caught while the work is fresh, without the user asking or waiting. Its
 durable record is the `- Last code review: <none or commit sha>; sessions
 since: <N>` line in `## Orchestrator log` (format owned by
-@.claude/harness/templates/state_schema.md); a state file without it gets it
+${MM_HOME:-.claude}/harness/templates/state_schema.md); a state file without it gets it
 at this ingest, with N counted from the log's ingest notes.
 
 1. **Count.** The ingested session counts when it merged code into the
@@ -639,14 +644,14 @@ report is the trigger EVIDENCE for suggesting a garbage-collection pass
 the row-discipline law -- a prompt for judgement, never a block.
 
 **SIM steps (both lanes, after the script or the manual copy).** Run
-`python3 .claude/harness/scripts/sim.py locate --preferences .claude/preferences.md`
+`python3 ${MM_HOME:-.claude}/harness/scripts/sim.py locate --preferences .claude/preferences.md`
 and print its one line verbatim. Exit 3 (off) or 4 (configured but missing):
 nothing more, today's flow exactly; a "missing" line is also appended as a
 `step-unexecutable` observation (`close_observations.py --add`, Step 11 item 6).
 Exit 0 (on): pass the line's path and domain to every call as
 `--notebook <path> --domain <domain>`, and:
 
-**On demand:** when `sim.py locate` exits 0 (SIM on), read `.claude/harness/procedures/orchestrator/sim_steps.md` first; it holds the linking-mode check and steps a to d, word for word.
+**On demand:** when `sim.py locate` exits 0 (SIM on), read `${MM_HOME:-.claude}/harness/procedures/orchestrator/sim_steps.md` first; it holds the linking-mode check and steps a to d, word for word.
 
 All of the above happens before replying (write-through trigger (a)).
 
@@ -654,7 +659,7 @@ All of the above happens before replying (write-through trigger (a)).
 
 After ingesting, count occurrences of each observation tag ACROSS THE WHOLE of
 `docs/observations.md` -- not just this plan's lines -- by running
-`python3 .claude/harness/scripts/close_observations.py --count`. The count
+`python3 ${MM_HOME:-.claude}/harness/scripts/close_observations.py --count`. The count
 covers OPEN observations only: it SKIPS closing (`disposition`) lines, and
 every observation a closing line names, so a fixed defect stops counting
 toward the notice. (Closing lines: `harness/templates/handback_schema.md`,
@@ -682,26 +687,26 @@ same restraint as Step 10's notice. GC itself runs only on the user's word.
 (Numbered 10a so the step numbers ratified elsewhere -- Step 11 self-improver
 spawning, Step 12 plan end -- stay stable.)
 
-**On demand:** when the user says to run GC, read `.claude/harness/procedures/orchestrator/garbage_collection.md` first; it holds items 1 to 6, word for word.
+**On demand:** when the user says to run GC, read `${MM_HOME:-.claude}/harness/procedures/orchestrator/garbage_collection.md` first; it holds items 1 to 6, word for word.
 
 ## Step 11 -- Spawning the self-improver (the live improvement path)
 
-**On demand:** when the user asks this session to spawn a self-improver, or for a pass over `docs/observations.md`, read `.claude/harness/procedures/orchestrator/self_improver.md` first; it holds this step, word for word.
+**On demand:** when the user asks this session to spawn a self-improver, or for a pass over `docs/observations.md`, read `${MM_HOME:-.claude}/harness/procedures/orchestrator/self_improver.md` first; it holds this step, word for word.
 
 ## Step 11a -- NEW INCARNATION (handoff on the user's ask)
 
-**On demand:** when the user asks for a new incarnation, a handoff or a fresh orchestrator session, read `.claude/harness/procedures/orchestrator/new_incarnation.md` first; it holds this step, word for word.
+**On demand:** when the user asks for a new incarnation, a handoff or a fresh orchestrator session, read `${MM_HOME:-.claude}/harness/procedures/orchestrator/new_incarnation.md` first; it holds this step, word for word.
 
 ## Step 12 -- PLAN END
 
-**On demand:** when the user declares the plan done, or asks for a PR from the accumulation branch, read `.claude/harness/procedures/orchestrator/plan_end.md` first; it holds this step, word for word.
+**On demand:** when the user declares the plan done, or asks for a PR from the accumulation branch, read `${MM_HOME:-.claude}/harness/procedures/orchestrator/plan_end.md` first; it holds this step, word for word.
 
 ## Delegating to sub-agents (caller-side rules)
 
 These are the CALLER's obligations. The isolation law that binds the sub-agent
-itself lives in the sub-agent's own definition (`.claude/agents/investigator.md`,
-`.claude/agents/experimenter.md`, `.claude/agents/jira_agent.md`,
-`.claude/agents/sim-reviewer.md`) so that it applies whether or not the caller
+itself lives in the sub-agent's own definition (`${MM_HOME:-.claude}/agents/investigator.md`,
+`${MM_HOME:-.claude}/agents/experimenter.md`, `${MM_HOME:-.claude}/agents/jira_agent.md`,
+`${MM_HOME:-.claude}/agents/sim-reviewer.md`) so that it applies whether or not the caller
 remembered to state it -- hand-writing isolation clauses per call is the failure
 that design replaces. There is no separate delegation procedure file; each rule
 lives with the actor who can violate it.
@@ -712,12 +717,12 @@ lives with the actor who can violate it.
   material into the orchestrator, where every later turn pays for it.
 - **Which sibling.** A question answerable by READING alone -- searching,
   excerpting, reproducing from what already exists -- goes to the
-  `investigator`. A question that needs code WRITTEN AND RUN (in the session
-  scratchpad only) or WEB evidence goes to the `experimenter`. When in doubt,
+  `investigator` (`mm:investigator` in a plugin install). A question that needs code WRITTEN AND RUN (in the session
+  scratchpad only) or WEB evidence goes to the `experimenter` (`mm:experimenter` in a plugin install). When in doubt,
   start with the investigator: it is the cheaper, narrower tool, and its
   empty-handed report is the evidence that the experimenter is warranted.
 - **Jira work.** Searches, creates, edits, comments and transitions on Jira go
-  to the `jira_agent`, which reads the `jira_*` keys from the preferences key
+  to the `jira_agent` (`mm:jira_agent` in a plugin install), which reads the `jira_*` keys from the preferences key
   block and acts on the instruction as given, without a preview gate -- a
   sub-agent cannot ask the user anything. So the orchestrator states the exact
   target (issue key, status name, assignee) and obtains the user's confirmation
@@ -759,7 +764,7 @@ lives with the actor who can violate it.
   saved path in its handback -- under `## For the next session`, or in a
   `## Delta` row's statement where the report backs a fact.
 - **One writer.** Sub-agents NEVER write the state file, per the one-writer rule
-  in @.claude/harness/templates/state_schema.md. Two writers on the single
+  in ${MM_HOME:-.claude}/harness/templates/state_schema.md. Two writers on the single
   source of truth would mean the orchestrator can no longer trust the file to
   reflect its own decisions.
 

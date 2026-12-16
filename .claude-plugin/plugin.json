@@ -1,0 +1,8 @@
+{
+  "name": "mm",
+  "version": "8.1",
+  "description": "muscle-memory: a portable Claude Code workflow harness (orchestrated plans, grill-then-build sessions, guardrail hooks)",
+  "author": {
+    "name": "Shadman Qaisar"
+  }
+}

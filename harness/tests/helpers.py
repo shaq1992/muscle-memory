@@ -65,6 +65,17 @@ MATCHING_REMOTE_PATTERN = "*harness_remote*"
 MISMATCHING_REMOTE_PATTERN = "github.com/example/some-other-repo"
 
 
+HOOK_LAYOUT = HARNESS_ROOT / "hooks" / "hook_layout.py"
+
+
+def copy_hook(src, dest):
+    """Copy a hook file to dest, with hooks/hook_layout.py beside it: every
+    harness hook imports that module from its own folder (plugin build B2)."""
+    dest = Path(dest)
+    shutil.copyfile(str(src), str(dest))
+    shutil.copyfile(str(HOOK_LAYOUT), str(dest.parent / "hook_layout.py"))
+
+
 def git(cwd, *args):
     """Run a git command in cwd; raise on failure."""
     return subprocess.run(
@@ -254,7 +265,7 @@ class ClosingHookEnv(unittest.TestCase):
         hooks_dir = self.proj / ".claude" / "hooks"
         hooks_dir.mkdir(parents=True)
         self.hook_copy = hooks_dir / "enforce_phase_closing.py"
-        shutil.copyfile(str(CLOSING_HOOK), str(self.hook_copy))
+        copy_hook(CLOSING_HOOK, self.hook_copy)
 
         self.marker_path = self.proj / ".claude" / "phase_closing.json"
         self.learnings_rel = (

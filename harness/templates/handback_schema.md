@@ -470,17 +470,19 @@ orchestrator re-read or re-ingest the first handback.
   addendum; for every terminal Status, `ABANDONED` included) and
   `ingest_handback.py` both require the `Addendum to:` line to
   name `<NN>.md`. For `PARTIAL` and `COMPLETE` both also require that first
-  handback to exist with a terminal Status; only its Status line is read,
-  never its sections (shared checks: `addendum_link_line_failures` and
+  handback to exist, be readable as UTF-8 and carry a terminal Status
+  (shared checks: `addendum_link_line_failures` and
   `addendum_first_failures` in `harness/scripts/handback_validation.py`).
-  For `ABANDONED` both relax only for an addendum with no `## Delta`
-  content (no section, or `none`): the ingest then turns a missing or
-  unfinalized first handback into a warning, not a refusal. With Delta
+  The ingest reads only that Status line, never the sections it already
+  ingested; the Stop hook, which runs while the session can still fix
+  things, also runs every terminal check on a `PARTIAL` or `COMPLETE` first
+  handback, so a reopened one whose Status line alone was flipped back
+  cannot pass. For `ABANDONED` both relax only for an addendum with no
+  `## Delta` content (no section, or `none`): a missing, unreadable or
+  unfinished first handback is then a warning, never a refusal or a block
+  (the hook allows the stop and shows the warning to the user). With Delta
   content both refuse as for `PARTIAL`, so its rows never land twice or for
-  a session never ingested. The hook allows a missing first handback for
-  the three-line abandon, and blocks an existing one that is not terminal,
-  since the session can still give it a terminal Status line (shared check:
-  `delta_has_content`).
+  a session never ingested (shared check: `delta_has_content`).
 - **Ingest:** on its own, with the same command and the addendum's path; the
   script never touches `## Dispatched` for an addendum (the first handback
   settled that row), and an `OPEN` addendum ingests nothing.
@@ -492,11 +494,14 @@ orchestrator re-read or re-ingest the first handback.
 - **Abandoning an addendum** costs one line more than a first handback: the
   `Status: ABANDONED` line, the `Addendum to:` line, and one sentence. The
   Stop hook checks that line even when `ABANDONED`, because the ingest does.
-  A MISSING `<NN>.md` never blocks those three lines. A reopened `<NN>.md`
-  still `OPEN` does, with a message that says the fix: give `<NN>.md` a
-  terminal Status line (or write it as the three-line minimum), so a
-  session that ended on purpose never leaves it reading "died or still
-  working".
+  Nothing about `<NN>.md` ever blocks those three lines (the binding
+  constraint above): missing, unreadable or still `OPEN` after a reopen, it
+  draws a warning only. An abandoned addendum that also carries `## Delta`
+  rows is blocked while `<NN>.md` is not finalized, and the message offers
+  two fixes that both keep the work: drop the addendum's `## Delta`, or
+  restore the reopened `<NN>.md` to the terminal Status it had, every
+  section kept. It never suggests overwriting `<NN>.md`: a reopened first
+  handback holds work the orchestrator has not ingested.
 
 ## What the handback replaces
 

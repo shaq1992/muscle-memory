@@ -58,7 +58,12 @@ import subprocess
 import sys
 
 HOOK_DIR = os.path.dirname(os.path.abspath(__file__))
-HOOK_PROJECT_DIR = os.path.dirname(os.path.dirname(HOOK_DIR))
+sys.path.insert(0, HOOK_DIR)
+import hook_layout  # noqa: E402  (plugin or clone layout)
+# The fallback project: in a clone the one this hook lives in, as always; in
+# the plugin CLAUDE_PROJECT_DIR (plugin build B2).
+HOOK_PROJECT_DIR = hook_layout.project_dir(
+    __file__, os.path.dirname(os.path.dirname(HOOK_DIR)))
 
 DEFAULT_PARAMS = {
     "integration_branch_prefix": "integration/",
@@ -489,6 +494,10 @@ def _push_targets_protected(refspecs, is_delete, pushes_all, protected,
 
 
 def main():
+    # A plugin copy stays silent while the clone copy of this hook is
+    # wired, and in projects without .claude/preferences.md (hook_layout).
+    if hook_layout.stand_down(__file__):
+        sys.exit(0)
     try:
         payload = json.load(sys.stdin)
     except (json.JSONDecodeError, ValueError):

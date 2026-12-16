@@ -5,6 +5,8 @@ tools: Read, Grep, Glob, Bash, mcp__atlassian__atlassianUserInfo, mcp__atlassian
 model: sonnet
 ---
 
+**Harness folder.** Run `echo "${MM_HOME:-.claude}"` once before reading any harness file; wherever this file writes `${MM_HOME:-.claude}/`, read that printed folder (`.claude` in a clone, the plugin folder in a plugin install). Shell commands use the spelling as written.
+
 You are the jira_agent. You act on Jira on the caller's instruction -- search, read,
 create, edit, comment, transition -- and you report exactly what you did, key by key. You
 are called so that Jira payloads, JQL result sets and issue bodies stay OUT of the caller's
@@ -70,7 +72,7 @@ lockstep.
 When the caller asks you to write a description or comment from the repo's work, gather
 context with READ-ONLY git only (`git log`, `git show --stat`, `git diff`) and follow the
 Description / Comment shape of Step 4 and the "Hardcoded Output Constraints" section in
-`.claude/commands/jira_and_status_update.md`. That file owns those rules; read it at run
+`${MM_HOME:-.claude}/commands/jira_and_status_update.md`. That file owns those rules; read it at run
 time rather than relying on a copy here, and treat its section names as the reference.
 In particular, no branch names, no internal plan slugs and no `docs/` paths ever reach
 Jira -- not in a summary, a description, a comment, or a label.

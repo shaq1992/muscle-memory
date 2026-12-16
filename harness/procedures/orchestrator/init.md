@@ -17,7 +17,7 @@ it, and a plan whose criteria are fitted to its results can never fail.
 pinned. One question is a fine init. Asking a fifth question because four have
 been asked is the failure this sentence exists to prevent.
 
-Then write the state file per @.claude/harness/templates/state_schema.md, before
+Then write the state file per ${MM_HOME:-.claude}/harness/templates/state_schema.md, before
 replying:
 
 - `## Objective` carries the objective and the acceptance criteria as stated.

@@ -1,0 +1,13 @@
+{
+  "name": "muscle-memory",
+  "description": "Marketplace for the muscle-memory workflow harness",
+  "owner": {
+    "name": "Shadman Qaisar"
+  },
+  "plugins": [
+    {
+      "name": "mm",
+      "source": "."
+    }
+  ]
+}

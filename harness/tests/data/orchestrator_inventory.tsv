@@ -97,7 +97,7 @@ id	target	anchor	rule
 96	sim_steps	**Report verdict changes in ONE line**	SIM verdict changes are reported in one line.
 97	sim_steps	**Push once, after the last write.**	SIM notebook pushed once after the last write; a rejected push is reported, not retried.
 98	core	All of the above happens before replying (write-through trigger (a)).	Everything in an ingest happens before replying.
-99	core	`python3 .claude/harness/scripts/close_observations.py --count`.	After an ingest count open observation tags across the whole file with close_observations --count.
+99	core	`python3 ${MM_HOME:-.claude}/harness/scripts/close_observations.py --count`.	After an ingest count open observation tags across the whole file with close_observations --count.
 100	core	When a tag reaches TWO occurrences, emit exactly ONE LINE	A tag at two occurrences produces exactly one line offering a self-improver pass.
 101	core	**That is the entire behaviour at notice time.**	Nothing more at notice time: no brief, no spawn, no diff review.
 102	core	The trigger is EVIDENCE, never a schedule	GC is suggested in at most one line on an OVER report and runs only on the user's word.
