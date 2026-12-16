@@ -69,7 +69,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import HARNESS_ROOT, PLAN_NAME
+from helpers import copy_hook, HARNESS_ROOT, PLAN_NAME
 
 # The arming hook parses the block that assemble_dispatch.py emits; build
 # the fixture prompts from the REAL orchestration_block() so any shape
@@ -176,7 +176,7 @@ class ArmHookEnv(unittest.TestCase):
         hooks_dir = self.proj / ".claude" / "hooks"
         hooks_dir.mkdir(parents=True)
         self.hook_copy = hooks_dir / "arm_handback_marker.py"
-        shutil.copyfile(str(ARM_HOOK), str(self.hook_copy))
+        copy_hook(ARM_HOOK, self.hook_copy)
         # Per-session marker files (the session_id is already filename-safe
         # here, so it appears unchanged).
         self.claude_dir = self.proj / ".claude"
@@ -583,7 +583,7 @@ class TestArmedMarkerHonoredEndToEnd(ArmHookEnv):
         self.stop_hook_copy = (
             self.proj / ".claude" / "hooks" / "enforce_handback.py"
         )
-        shutil.copyfile(str(HANDBACK_HOOK), str(self.stop_hook_copy))
+        copy_hook(HANDBACK_HOOK, self.stop_hook_copy)
 
         # Stage the shared validator module where the hook copy's
         # own-location relative import (CLAUDE_DIR/harness/scripts) will find

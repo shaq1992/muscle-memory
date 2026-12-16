@@ -726,6 +726,36 @@ class TestAddendumHandback(IngestEnv):
         self.assertIn("WARN addendum", r.stdout)
         self.assertNotIn("FAIL", r.stdout)
 
+    def test_non_utf8_first_handback_never_crashes(self):
+        # Code review 04 finding 3 (E056). Prevents: a first handback with a
+        # pasted Windows-1252 quote crashing the ingest with a traceback.
+        # Unreadable counts like missing: the three-line abandon ingests with
+        # a warning, an addendum with rows fails closed, both saying UTF-8.
+        self.handback.write_bytes(b"Status: COMPLETE\n\x93quoted\x94\n")
+        r = self.run_addendum(self.abandoned_addendum(), "--check")
+        self.assert_ok(r)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("WARN addendum", r.stdout)
+        self.assertIn("UTF-8", r.stdout)
+        self.addendum = self.handbacks / "{0}-add2.md".format(SESSION)
+        r = self.run_addendum(addendum_text(status="ABANDONED"))
+        self.assert_failed_untouched(r)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("UTF-8", r.stdout)
+
+    def test_non_utf8_handback_fails_without_traceback(self):
+        # Code review 04 finding 3, the same gap in the ingest's own read of
+        # the handback. Prevents: a traceback instead of a FAIL line.
+        self.write_first()
+        self.addendum.write_bytes(b"Status: ABANDONED\n\x93x\x94\n")
+        r = subprocess.run(
+            [sys.executable, str(INGEST), "--state", str(self.state),
+             str(self.addendum), "--date", DATE],
+            capture_output=True, text=True, timeout=30)
+        self.assert_failed_untouched(r)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("FAIL read", r.stdout)
+
     def test_abandoned_addendum_wrong_link_still_fails(self):
         # Prevents: the relaxation dropping the link-line check, so an
         # abandoned addendum naming another session's handback is accepted.

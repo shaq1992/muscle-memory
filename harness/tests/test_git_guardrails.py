@@ -23,6 +23,7 @@ import shutil
 import unittest
 
 from helpers import (
+    copy_hook,
     BASE_PARAMS,
     GUARDRAIL_HOOK,
     MATCHING_REMOTE_PATTERN,
@@ -357,7 +358,7 @@ class TestMissingPreferencesFileFallsBack(GuardrailEnv):
         hook_dir = hook_home / ".claude" / "hooks"
         hook_dir.mkdir(parents=True)
         hook_copy = hook_dir / "git_guardrails.py"
-        shutil.copyfile(str(GUARDRAIL_HOOK), str(hook_copy))
+        copy_hook(GUARDRAIL_HOOK, hook_copy)
 
         def verdict(command):
             return decision_and_reason(

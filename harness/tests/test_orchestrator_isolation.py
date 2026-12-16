@@ -42,7 +42,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import HARNESS_ROOT, PLAN_NAME, decision_and_reason
+from helpers import copy_hook, HARNESS_ROOT, PLAN_NAME, decision_and_reason
 
 ISOLATION_HOOK = HARNESS_ROOT / "hooks" / "enforce_orchestrator_isolation.py"
 
@@ -67,7 +67,7 @@ class IsolationHookEnv(unittest.TestCase):
         hooks_dir = self.claude_dir / "hooks"
         hooks_dir.mkdir(parents=True)
         self.hook_copy = hooks_dir / "enforce_orchestrator_isolation.py"
-        shutil.copyfile(str(ISOLATION_HOOK), str(self.hook_copy))
+        copy_hook(ISOLATION_HOOK, self.hook_copy)
 
         self.scratchpad = self.tmp / "claude-scratch" / "sess" / "scratchpad"
         self.scratchpad.mkdir(parents=True)

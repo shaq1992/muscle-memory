@@ -29,7 +29,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from helpers import CLOSING_HOOK, HARNESS_ROOT, PLAN_NAME
+from helpers import copy_hook, CLOSING_HOOK, HARNESS_ROOT, PLAN_NAME
 
 HANDBACK_HOOK = HARNESS_ROOT / "hooks" / "enforce_handback.py"
 
@@ -159,9 +159,9 @@ class HandbackHookEnv(unittest.TestCase):
         hooks_dir = self.proj / ".claude" / "hooks"
         hooks_dir.mkdir(parents=True)
         self.hook_copy = hooks_dir / "enforce_handback.py"
-        shutil.copyfile(str(HANDBACK_HOOK), str(self.hook_copy))
+        copy_hook(HANDBACK_HOOK, self.hook_copy)
         self.closing_hook_copy = hooks_dir / "enforce_phase_closing.py"
-        shutil.copyfile(str(CLOSING_HOOK), str(self.closing_hook_copy))
+        copy_hook(CLOSING_HOOK, self.closing_hook_copy)
 
         # Stage the shared validator module where the hook's own-location
         # relative import (CLAUDE_DIR/harness/scripts) will find it inside the
@@ -353,10 +353,7 @@ class TestGrillHookPerSessionMarker(HandbackHookEnv):
         super(TestGrillHookPerSessionMarker, self).setUp()
         self.grill_hook_copy = self.claude_dir / "hooks" / (
             "enforce_grill_handback.py")
-        shutil.copyfile(
-            str(HARNESS_ROOT / "hooks" / "enforce_grill_handback.py"),
-            str(self.grill_hook_copy),
-        )
+        copy_hook(HARNESS_ROOT / "hooks" / "enforce_grill_handback.py", self.grill_hook_copy)
 
     def grill_decision(self, session=None):
         return self._run(self.grill_hook_copy, session)
@@ -902,30 +899,110 @@ class TestAbandonedAddendum(TestAddendumHandback):
         self.assert_allowed_stop()
         self.assertFalse(marker.exists())
 
-    def test_abandoned_addendum_blocks_when_first_open(self):
-        # Code review 03 finding 2 (E054). Prevents: a session ending on
-        # purpose while its reopened <NN>.md stays OPEN for good, which the
-        # orchestrator then reads as "died or still working". The session
-        # can fix this (it can write the file), so the hook blocks, and the
-        # message says exactly what to write in which file.
+    def raw_stop(self):
+        r = subprocess.run(
+            [sys.executable, str(self.hook_copy)],
+            input=json.dumps({"session_id": self.SESSION}),
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(0, r.returncode, r.stdout + r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
+        return json.loads(r.stdout) if r.stdout.strip() else {}
+
+    def delta_addendum(self):
+        self.addendum_path.write_text(
+            "Status: ABANDONED\nAddendum to: {0}\n\n## Delta\n\nADD\n\n"
+            "| - | Half-done fact. | `measured` | `fact` | - |\n".format(
+                self.handback_rel), encoding="utf-8")
+
+    def test_abandoned_addendum_three_lines_allows_when_first_open(self):
+        # Code review 04 finding 4 (E056), replacing the code review 03 block.
+        # Prevents: the binding three-line abandon being blocked until a
+        # second file is edited, so a session that wants to stop honestly
+        # cannot, and abandons silently or makes a bad edit to <NN>.md. The
+        # stop is allowed and only warned about, as the ingest does.
         marker = self.write_marker(handback_path=self.addendum_rel)
         self.write_handback("Status: OPEN\n")
         self.three_liner()
+        out = self.raw_stop()
+        self.assertNotEqual("block", out.get("decision"))
+        self.assertFalse(marker.exists())
+        self.assertIn(self.handback_rel, out.get("systemMessage", ""))
+        self.assertIn("OPEN", out.get("systemMessage", ""))
+
+    def test_delta_addendum_first_open_message_never_invites_overwrite(self):
+        # Code review 04 finding 2 (E056). Prevents: the session taking the
+        # message's shortest fix and overwriting a reopened, never-ingested
+        # <NN>.md with an ABANDONED stub, throwing its rows away. The fixes
+        # offered keep that work: drop the addendum's Delta, or restore the
+        # first handback's earlier Status with every section kept.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.write_handback(ID_RECEIPT_COMPLETE.replace(
+            "Status: COMPLETE", "Status: OPEN", 1))
+        self.delta_addendum()
         reason = self.assert_blocked(self.handback_rel)
         self.assertTrue(marker.exists(), "a block must keep the marker")
-        self.assertIn("OPEN", reason)
-        self.assertIn(ABANDON_MINIMUM, reason)
+        self.assertIn("## Delta", reason)
+        self.assertIn("restore", reason.lower())
+        self.assertNotIn(ABANDON_MINIMUM, reason)
+        self.assertNotIn("nothing worth keeping", reason)
 
-    def test_abandoned_addendum_allows_once_first_finalized(self):
-        # Prevents: a block with no reachable exit -- giving the first
-        # handback the three-line minimum must let the same stop through.
+    def test_delta_addendum_allows_once_first_restored(self):
+        # Prevents: a block with no reachable exit -- restoring the first
+        # handback's full COMPLETE text lets the same stop through.
         marker = self.write_marker(handback_path=self.addendum_rel)
         self.write_handback("Status: OPEN\n")
-        self.three_liner()
+        self.delta_addendum()
         self.assert_blocked(self.handback_rel)
-        self.write_handback(ABANDON_MINIMUM)
+        self.write_handback(ID_RECEIPT_COMPLETE)
         self.assert_allowed_stop()
         self.assertFalse(marker.exists())
+
+    def test_delta_addendum_blocks_when_first_thin_complete(self):
+        # Code review 04 finding 1 (E056). Prevents: a session flipping only
+        # the Status line of an unfinished <NN>.md to COMPLETE, the hook
+        # allowing the stop, and the ingest refusing <NN>.md later with
+        # nobody left to fix it. The first handback gets the full checks.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.write_handback("Status: COMPLETE\n")
+        self.delta_addendum()
+        reason = self.assert_blocked(self.handback_rel)
+        self.assertIn("## Delta", reason)
+        self.assertTrue(marker.exists())
+
+    def test_complete_addendum_blocks_when_first_thin_complete(self):
+        # Code review 04 finding 1, same hole through a COMPLETE addendum.
+        self.write_marker(handback_path=self.addendum_rel)
+        self.write_handback("Status: PARTIAL\n")
+        self.addendum()
+        self.assert_blocked(self.handback_rel)
+
+    def test_non_utf8_first_handback_never_crashes(self):
+        # Code review 04 finding 3 (E056). Prevents: a pasted Windows-1252
+        # quote in <NN>.md crashing the hook, so the stop goes through
+        # unchecked and a stale marker stays behind. The three-line abandon
+        # still passes; one with Delta rows is blocked with a clear reason.
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.handback_path.write_bytes(b"Status: COMPLETE\n\x93quoted\x94\n")
+        self.three_liner()
+        out = self.raw_stop()
+        self.assertNotEqual("block", out.get("decision"))
+        self.assertFalse(marker.exists())
+        marker = self.write_marker(handback_path=self.addendum_rel)
+        self.delta_addendum()
+        out = self.raw_stop()
+        self.assertEqual("block", out.get("decision"))
+        self.assertIn("UTF-8", out["reason"])
+        self.assertTrue(marker.exists())
+
+    def test_non_utf8_handback_blocks_without_crash(self):
+        # Code review 04 finding 3. Prevents: the hook's own handback read
+        # crashing on bad bytes instead of blocking with a reason.
+        marker = self.write_marker()
+        self.handback_path.write_bytes(b"Status: COMPLETE\n\x93x\x94\n")
+        out = self.raw_stop()
+        self.assertEqual("block", out.get("decision"))
+        self.assertIn("could not be read", out["reason"])
+        self.assertTrue(marker.exists())
 
     def test_abandoned_addendum_with_delta_blocks_when_first_missing(self):
         # Code review 03 (E054), hook and ingest agree. Prevents: the hook
