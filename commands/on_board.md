@@ -101,10 +101,12 @@ the plugin itself, so do not try to detect it; continue with the clone.
 plugin setup script instead, from the project root, with the Step-1c interpreter:
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/harness/scripts/plugin_project.py" setup --plugin-root "${CLAUDE_PLUGIN_ROOT}" --plugin-data "${CLAUDE_PLUGIN_DATA}" --python python3
+python3 "${CLAUDE_PLUGIN_ROOT}/harness/scripts/plugin_project.py" setup --plugin-root "${CLAUDE_PLUGIN_ROOT}" --plugin-data "${CLAUDE_PLUGIN_DATA}"
 ```
 
-(substitute the detected interpreter name for both `python3`s). It creates
+(substitute the detected interpreter name for `python3`; the script itself writes the
+status line with the interpreter the plugin's hooks use: `python3`, else a Python 3
+`python`). It creates
 `.claude/preferences.md` from the template and `CLAUDE.md` from the skeleton (never
 overwriting existing ones), the docs/ + context/ folders and the .gitignore entries,
 and writes `.claude/settings.json` with the secret-file deny rules, the branch-delete
@@ -232,14 +234,21 @@ A short (~15 line) tour, novice-appropriate:
 
 ## Step 7 -- Install self-check
 
-1. Run the harness suite with the detected interpreter:
+1. **Plugin tier: confirm the hooks' interpreter first.** The plugin's hooks run
+   `python3`, else `python` when it is Python 3, else they do nothing. Run
+   `command -v python3 || { python -c 'import sys; sys.exit(sys.version_info[0] < 3)' && echo python; }`.
+   If it prints nothing, no hook can run: report "guardrails NOT running -- no Python 3
+   for the plugin's hooks", give the Step 1c install routes, skip the suite, and
+   never report the guardrails as working. Otherwise run the suite below with exactly that
+   interpreter (it may differ from the Step-1c one).
+   Run the harness suite with the detected interpreter:
    `python3 -m unittest discover ${MM_HOME:-.claude}/harness/tests` (substitute the detected
    name; in the plugin tier the folder is `${CLAUDE_PLUGIN_ROOT}`). Green = "guardrails verified working on your machine." If python was
    declined in Step 1c, state the self-check is SKIPPED and enforcement is off
    (do not re-print the full warning).
 2. Read `${MM_HOME:-.claude}/VERSION` and close with the install report:
    "harness v<VERSION> installed" -- plus the tier (clone/zip/plugin), the interpreter
-   wired into the hooks (plugin tier: the plugin's hooks run `python3`), the status
+   wired into the hooks (plugin tier: the one the check above printed), the status
    line (added / refreshed / existing status line kept, from bootstrap's or the setup
    script's report), preferences.md state (elicited / kept / placeholders),
    CLAUDE.md state, and the suggested first step: run `/orchestrator <plan_name>`

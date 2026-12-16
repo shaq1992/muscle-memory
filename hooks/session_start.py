@@ -17,7 +17,12 @@ it does, in order:
    so every later Bash tool call can run "${MM_HOME:-.claude}/harness/...".
    The harness root is the folder holding this hooks/ folder: the plugin root
    for the plugin, .claude/ for a clone.
-4. A plugin copy also copies statusline.py to CLAUDE_PLUGIN_DATA/statusline.py
+4. A plugin copy started fresh or resumed (source "startup" or "resume",
+   never "clear" or "compact", which run inside a session that may still
+   hold the old clone wiring) removes the do-nothing placeholders /mm:migrate
+   left in .claude/hooks/, once no clone wiring is left
+   (hook_layout.remove_placeholders; code review 05, finding 5).
+5. A plugin copy also copies statusline.py to CLAUDE_PLUGIN_DATA/statusline.py
    (a path that survives plugin updates, refreshed every session); a plugin
    cannot ship a statusLine itself, so the project's settings point there.
 
@@ -66,11 +71,22 @@ def _copy_statusline():
             os.remove(tmp)
 
 
+FRESH_SOURCES = ("startup", "resume")
+
+
+def _source(raw):
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data.get("source") if isinstance(data, dict) else None
+
+
 def main():
     try:
-        sys.stdin.read()
+        raw = sys.stdin.read()
     except (OSError, ValueError):
-        pass
+        raw = ""
     if hook_layout.stand_down(__file__):
         return
     plugin = hook_layout.is_plugin_copy(__file__)
@@ -80,6 +96,11 @@ def main():
                 project):
             print(json.dumps({"systemMessage": NOTICE}))
             return
+    if plugin and _source(raw) in FRESH_SOURCES:
+        try:
+            hook_layout.remove_placeholders(project)
+        except Exception:
+            pass
     for step in ([_export_mm_home, _copy_statusline] if plugin
                  else [_export_mm_home]):
         try:

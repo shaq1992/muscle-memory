@@ -30,15 +30,23 @@ Run `echo "plugin=${CLAUDE_PLUGIN_ROOT} data=${CLAUDE_PLUGIN_DATA}"`.
 
 ## Step 2 -- Show the plan (writes nothing)
 
+First find the interpreter the plugin's hooks use: run
+`command -v python3 || { python -c 'import sys; sys.exit(sys.version_info[0] < 3)' && echo python; }`.
+If it prints nothing, there is no Python 3: tell the user the plugin's hooks cannot
+run on this machine until Python 3 is installed, and STOP. Otherwise use that name
+(`python3` or `python`) for `<python>` in both commands below, in both places.
+
 From the project root run:
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/harness/scripts/plugin_project.py" migrate --plugin-root "${CLAUDE_PLUGIN_ROOT}" --plugin-data "${CLAUDE_PLUGIN_DATA}"
+<python> "${CLAUDE_PLUGIN_ROOT}/harness/scripts/plugin_project.py" migrate --plugin-root "${CLAUDE_PLUGIN_ROOT}" --plugin-data "${CLAUDE_PLUGIN_DATA}" --python <python>
 ```
 
-(Use the interpreter found by `command -v python3 || command -v python`.) If it prints
+If it prints
 "Nothing to do", say the project is already on the plugin and STOP. If it prints
-"Refused", show the reason and STOP.
+"Clean-up plan", an earlier run already switched the project and only its do-nothing
+placeholders are left: say so, and on the user's yes run the same command with
+`--apply`, then STOP. If it prints "Refused", show the reason and STOP.
 
 Otherwise retell the plan in plain words, keeping its numbered steps:
 1. a dated backup folder inside `.claude/` keeps a copy of every file that changes;
@@ -47,9 +55,14 @@ Otherwise retell the plan in plain words, keeping its numbered steps:
 3. the status line points at the plugin's copy (a personal status line is kept);
 4. the clone's folders (`commands/`, `agents/`, `hooks/`, `harness/`), its git
    history (including any local commits) and its other files move into the backup,
-   and any of the user's own files inside those folders stay where they are;
-5. old `.claude/harness/...` pointers in CLAUDE.md and preferences.md become
-   `${MM_HOME:-.claude}/...`, which works in both installs (show the listed lines).
+   and any of the user's own files inside those folders stay where they are; under
+   each moved hook's name a do-nothing placeholder stays in `.claude/hooks/`, so a
+   hook Claude Code still runs from the old wiring cannot block; the plugin removes
+   the placeholders in a later session (or a re-run of `/migrate` does);
+5. old pointers in CLAUDE.md and preferences.md to files the plugin ships and this
+   step moves (`.claude/harness/...` and the like) become `${MM_HOME:-.claude}/...`,
+   which works in both installs; pointers to the project's own commands, agents or
+   hooks stay as they are (show the listed lines).
 
 ## Step 3 -- Ask
 
@@ -62,11 +75,12 @@ Ask through AskUserQuestion: "Migrate this project to the plugin now?" with
 Run the same command with `--apply` added:
 
 ```
-python3 "${CLAUDE_PLUGIN_ROOT}/harness/scripts/plugin_project.py" migrate --plugin-root "${CLAUDE_PLUGIN_ROOT}" --plugin-data "${CLAUDE_PLUGIN_DATA}" --apply
+<python> "${CLAUDE_PLUGIN_ROOT}/harness/scripts/plugin_project.py" migrate --plugin-root "${CLAUDE_PLUGIN_ROOT}" --plugin-data "${CLAUDE_PLUGIN_DATA}" --python <python> --apply
 ```
 
 It removes the hook wiring first, waits about 20 seconds so Claude Code reloads its
-hook settings while the old hook files still exist, and only then moves the folders.
+hook settings while the old hook files still exist, and only then moves the folders,
+leaving the do-nothing placeholders behind, so no timing is relied on.
 Make no further tool call after it. Report its result and tell the user:
 
 - start a NEW session in this project: the plugin's commands, hooks, `$MM_HOME` and
