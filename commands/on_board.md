@@ -90,9 +90,10 @@ If `.claude/harness/` exists, it is a clone or zip install; check for `.claude/.
   excerpts instead of git diffs.
 
 There is no posture question to ask -- the install method IS the choice. In a clone
-or zip tier, also run `echo "plugin=${CLAUDE_PLUGIN_ROOT}"`: if it names a folder, the
-plugin is installed as well, so tell the user that `/mm:migrate` switches this project
-to the plugin (one time, asks first, keeps a backup), then continue with the clone.
+or zip tier, add one line: if the user also installs the plugin `mm`, `/mm:migrate`
+switches this project to it (one time, asks first, keeps a backup), and from the next
+session on the plugin shows a one-line reminder. This copy of the command cannot see
+the plugin itself, so do not try to detect it; continue with the clone.
 
 ## Step 3 -- Generate the scaffolding
 
